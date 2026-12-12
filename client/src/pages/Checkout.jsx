@@ -246,7 +246,7 @@ export default function Checkout() {
           if (disposed || resolvedRef.current) return;
           const st = String(r.data?.status || "").toUpperCase();
           setStatus(st);
-          if (st === "PAID" || (isOnchain && st === "CONFIRMED")) {
+          if (st === "PAID") {
             const paidRef = inv.paymentHash || onchainId || paymentId;
             return handlePaid(paidRef);
           }
@@ -273,7 +273,7 @@ export default function Checkout() {
           if (!payload?.status) return;
           const st = String(payload.status || "").toUpperCase();
           setStatus(st);
-          if (st === "PAID" || (isOnchain && st === "CONFIRMED")) {
+          if (st === "PAID") {
             const paidRef = inv.paymentHash || inv.onchainId || inv.onchainSwapId || inv.swapId || inv.orderId || paymentId;
             handlePaid(paidRef);
           }
@@ -759,7 +759,6 @@ export default function Checkout() {
               live={sseConnected}
               onchainAddress={inv.onchainAddress}
               onchainAmountSats={inv.onchainAmountSats}
-              invoiceSats={inv.satoshis ?? inv.totalSats}
               bip21={inv.onchainBip21}
             />
           ) : (
@@ -777,7 +776,7 @@ export default function Checkout() {
   );
 }
 
-function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats, invoiceSats = 0, bip21 }) {
+function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats, bip21 }) {
   const { language } = useStorefrontLanguage();
   const tx = (en, it) => language === "it" ? it : en;
   const [copiedAddr, setCopiedAddr] = useState(false);
@@ -790,8 +789,6 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
   const sats = Math.max(0, Math.floor(Number(onchainAmountSats || 0)));
   const btcAmount = sats > 0 ? (sats / 1e8).toFixed(8).replace(/0+$/, "").replace(/\.$/, "") : "";
   const uri = bip21 || (onchainAddress ? `bitcoin:${onchainAddress}${btcAmount ? `?amount=${btcAmount}` : ""}` : "");
-  const invoiceSatsSafe = Math.max(0, Math.floor(Number(invoiceSats || 0)));
-  const feeSats = Math.max(0, sats - invoiceSatsSafe);
 
   const statusUpper = String(status || "PENDING").toUpperCase();
   const statusLabel = (() => {
@@ -888,11 +885,6 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
             {tx("Expires in", "Scade tra")} <span className="font-semibold text-white">{countdown}</span>
           </span>
         </div>
-        {feeSats > 0 && (
-          <div className="mt-1 text-xs text-white/60">
-            {tx("Includes Boltz (submarine swap) fee:", "Include la commissione Boltz (submarine swap):")} <span className="font-semibold text-white/80">{formatSats(feeSats)} sats</span>
-          </div>
-        )}
         <div className="mt-4 grid place-items-center">
           {!isMempool ? (
             <>

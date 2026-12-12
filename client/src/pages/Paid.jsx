@@ -60,6 +60,10 @@ export default function Paid() {
   );
   const isLightning = paymentMethod === "lightning";
   const isOnchain = paymentMethod === "onchain";
+  const unsupportedOnchain = isOnchain &&
+    !["xpub", "btcpay"].includes(
+      String(order?.onchainProvider || "").toLowerCase()
+    );
   const isPendingLike = statusUpper === "PENDING" || statusUpper === "MEMPOOL" || statusUpper === "CONFIRMED";
   const paymentInFlight = statusUpper === "MEMPOOL" || statusUpper === "CONFIRMED";
   const isShipped = statusUpper === "SHIPPED";
@@ -84,6 +88,7 @@ export default function Paid() {
     return `bitcoin:${addr}${btc ? `?amount=${btc}` : ""}`;
   }, [order?.onchainAddress, order?.boltzAddress, order?.onchainBip21, onchainAmountSats]);
   const canResumePayment =
+    !unsupportedOnchain &&
     isPendingLike &&
     ((isLightning && !!order?.paymentRequest) || (isOnchain && (!!order?.onchainAddress || !!order?.onchainBip21 || !!order?.boltzAddress)));
 
@@ -155,7 +160,7 @@ export default function Paid() {
     if (PREVIEW_MODE) return;
     const hashRef = order?.paymentHash;
     const swapRef = order?.onchainId || order?.onchainSwapId || order?.boltzSwapId;
-    if (!order || !isPendingLike) return;
+    if (!order || !isPendingLike || unsupportedOnchain) return;
     if (isOnchain && !swapRef) return;
     if (!isOnchain && !hashRef) return;
     let cancelled = false;
@@ -185,7 +190,7 @@ export default function Paid() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [order?.id, order?.paymentHash, order?.onchainId, order?.onchainSwapId, order?.boltzSwapId, isOnchain, isPendingLike, statusUpper]);
+  }, [order?.id, order?.paymentHash, order?.onchainId, order?.onchainSwapId, order?.boltzSwapId, isOnchain, isPendingLike, statusUpper, unsupportedOnchain]);
 
   const storeDate = useMemo(() => {
     if (!order?.createdAt) return "";
@@ -267,6 +272,8 @@ export default function Paid() {
     if (!order) return tx("Order not found", "Ordine non trovato");
     if (isShipped) return tx("Your order has shipped", "Il tuo ordine è stato spedito");
     if (paymentInFlight) return tx("Payment detected", "Pagamento rilevato");
+    if (isPendingLike && unsupportedOnchain)
+      return tx("Payment method no longer supported", "Metodo di pagamento non più supportato");
     if (isPendingLike) return tx("Awaiting your payment", "In attesa del pagamento");
     if (isFailed) return tx("Payment not completed", "Pagamento non completato");
     if (isPrep) return tx("Your order is being prepared", "Il tuo ordine è in preparazione");
@@ -278,6 +285,8 @@ export default function Paid() {
     if (loading || !order) return "";
     if (isShipped) return tx("Below are your shipment details and your receipt.", "Qui trovi i dettagli della spedizione e la ricevuta.");
     if (paymentInFlight) return tx("We saw your transaction and will mark the order paid as soon as it finalizes.", "Abbiamo rilevato la transazione. Il pagamento sarà registrato appena confermato.");
+    if (isPendingLike && unsupportedOnchain)
+      return tx("Do not send funds to the old payment address. Contact the shop for assistance.", "Non inviare fondi al vecchio indirizzo di pagamento. Contatta il negozio per assistenza.");
     if (isPendingLike) return tx("Finish the invoice below if you lost it after reloading the page.", "Puoi completare il pagamento utilizzando la fattura qui sotto.");
     if (isFailed) return tx("This invoice was not completed. You can restart checkout if you still want the order.", "Il pagamento non è stato completato. Puoi tornare alla cassa.");
     return tx(

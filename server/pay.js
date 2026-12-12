@@ -1,21 +1,19 @@
 // server/pay.js
 import WebSocket from "ws";
 import { EventEmitter } from "events";
-import { Settings } from "./db.js";
-import { deriveRefundKey } from "./boltz.js";
 
 // Choose providers
-// - Lightning: "blink" (default) | "lnd" | "btcpay" | "nwc" | "lnurl"
-// - On-chain: "boltz" (default) | "btcpay" | "xpub"
+// - Lightning: "lnurl" (default) | "blink" | "lnd" | "btcpay" | "nwc"
+// - On-chain: "xpub" (default) | "btcpay"
 export const LIGHTNING_PAYMENT_PROVIDER = String(
   process.env.LIGHTNING_PAYMENT_PROVIDER ||
   process.env.PAYMENT_PROVIDER || // backward compat
-  "blink"
+  "lnurl"
 ).toLowerCase();
 export const ONCHAIN_PROVIDER = String(
   process.env.ONCHAIN_PROVIDER ||
   process.env.ONCHAIN_PAYMENT_PROVIDER ||
-  (String(process.env.PAYMENT_PROVIDER || "").toLowerCase() === "btcpay" ? "btcpay" : "boltz")
+  (String(process.env.PAYMENT_PROVIDER || "").toLowerCase() === "btcpay" ? "btcpay" : "xpub")
 ).toLowerCase();
 // Backward compat alias (used throughout codebase)
 export const PAYMENT_PROVIDER = LIGHTNING_PAYMENT_PROVIDER;
@@ -35,8 +33,6 @@ import * as lnurl from "./lnurl.js";
 // BTCPay Server driver
 import * as btcpay from "./btcpay.js";
 
-// Boltz (on-chain → Lightning Submarine swaps)
-import * as boltz from "./boltz.js";
 
 // On-chain XPUB provider (Esplora/mempool.space)
 import * as xpubOnchain from "./onchain/xpub.js";
@@ -125,164 +121,11 @@ export async function invoiceStatus(args) {
 }
 
 // ---------------------------------------------------------------------
-// On-chain via Boltz (Submarine swap: BTC on-chain -> pay LN invoice)
-// ---------------------------------------------------------------------
-
-function normalizeBoltzSwap(swap) {
-  const onchainAddress = swap?.lockupAddress || swap?.address || "";
-  const onchainAmountSats = Math.max(
-    0,
-    Math.floor(
-      Number(swap?.expectedAmount ?? swap?.expected ?? swap?.onchainAmount ?? 0)
-    )
-  );
-  const timeoutBlockHeight = Math.max(
-    0,
-    Math.floor(
-      Number(swap?.timeoutBlockHeight ?? swap?.lockupTimeoutBlock ?? swap?.timeoutHeight ?? 0)
-    )
-  );
-  const redeemScript = String(
-    swap?.redeemScript || swap?.lockupScript || swap?.script || ""
-  ).trim();
-  let swapTree = "";
-  if (swap?.swapTree) {
-    swapTree = typeof swap.swapTree === "string"
-      ? swap.swapTree
-      : JSON.stringify(swap.swapTree);
-  }
-  return { onchainAddress, onchainAmountSats, timeoutBlockHeight, redeemScript, swapTree };
-}
-
-export async function createOnchainSwapViaBoltz(args = {}) {
-  const { webhookUrl, memo } = args;
-  const amount = Number(args.amount || 0);
-
-  // BTCPay: create native on-chain invoice, skip Boltz entirely
-  if (ONCHAIN_PROVIDER === "btcpay") {
-    const invoice = await btcpay.createOnchainInvoice({
-      url: args.url,
-      apiKey: args.apiKey,
-      storeId: args.walletId?.storeId || args.walletId,
-      amount,
-      memo,
-      expiresIn: args.expiresIn
-    });
-    const onchainId = invoice.invoiceId || invoice.paymentHash || "";
-    return {
-      ...invoice,
-      paymentMethod: "onchain",
-      onchainId,
-      boltzSwapId: "",
-      boltzStatus: "",
-      boltzRefundPrivKey: "",
-      boltzRefundPubKey: "",
-      onchainAddress: invoice.onchainAddress,
-      onchainAmountSats: invoice.onchainAmountSats,
-      timeoutBlockHeight: 0,
-      bip21: invoice.bip21 || ""
-    };
-  }
-
-  // Blink or LND: create standard LN invoice, then a Boltz swap
-  const invoice =
-    PAYMENT_PROVIDER === "blink"
-      ? await blink.createInvoiceSats({
-          url: args.url,
-          apiKey: args.apiKey,
-          walletId: args.walletId,
-          amount,
-          memo,
-          expiresIn: args.expiresIn
-        })
-      : PAYMENT_PROVIDER === "lnurl"
-        ? await lnurl.createInvoiceSats({
-            amount,
-            memo
-          })
-      : PAYMENT_PROVIDER === "nwc"
-        ? await nwc.createInvoiceSats({
-            url: args.url,
-            relayUrls: args.relayUrls,
-            amount,
-            memo,
-            expiresIn: args.expiresIn
-          })
-          : await lnd.createInvoiceSats({
-              amount,
-              memo,
-              expiresIn: args.expiresIn
-            });
-
-  // 2) Create Submarine swap at Boltz (deterministic refund key if rescue mnemonic is set)
-  const rescueMnemonic = String(process.env.BOLTZ_RESCUE_MNEMONIC || "").trim();
-  const rescuePath = process.env.BOLTZ_RESCUE_PATH || undefined;
-  let rescueIndex = null;
-  let refundKey = null;
-
-  if (rescueMnemonic) {
-    try {
-      rescueIndex = Settings.nextRescueIndex();
-      refundKey = deriveRefundKey(rescueIndex, {
-        mnemonic: rescueMnemonic,
-        pathBase: rescuePath
-      });
-    } catch {
-      rescueIndex = null;
-      refundKey = null;
-    }
-  }
-  // Fallback to ad-hoc keys if no rescue mnemonic is configured
-  if (!refundKey) {
-    refundKey = deriveRefundKey(0, { mnemonic: "" });
-  }
-
-  const { swap, refundPrivateKey, refundPublicKey, rescueIndex: derivedIndex } = await boltz.createSubmarineSwap({
-    invoice: invoice.paymentRequest,
-    webhookUrl,
-    refundKey: refundKey || undefined
-  });
-
-  const { onchainAddress, onchainAmountSats, timeoutBlockHeight, redeemScript, swapTree } = normalizeBoltzSwap(swap);
-  const bip21 = boltz.buildBip21({
-    address: onchainAddress,
-    amountSats: onchainAmountSats,
-    label: memo || undefined
-  });
-
-  return {
-    ...invoice,
-    paymentMethod: "onchain",
-    boltzSwapId: swap?.id || "",
-    boltzStatus: swap?.status || "",
-    boltzRefundPrivKey: "",
-    boltzRefundPubKey: refundPublicKey || "",
-    boltzRescueIndex: derivedIndex ?? rescueIndex,
-    boltzRedeemScript: "",
-    boltzSwapTree: "",
-    onchainAddress,
-    onchainAmountSats,
-    timeoutBlockHeight,
-    bip21
-  };
-}
-
-export async function boltzSwapStatus({ swapId }) {
-  const swap = await boltz.getSwapStatus({ swapId });
-  const mappedStatus = boltz.mapBoltzStatus(swap?.status);
-  const { onchainAddress, onchainAmountSats, timeoutBlockHeight, redeemScript, swapTree } = normalizeBoltzSwap(swap);
-  return { swap, mappedStatus, onchainAddress, onchainAmountSats, timeoutBlockHeight, redeemScript, swapTree };
-}
-
-export function subscribeBoltzSwapStatus({ swapId, onUpdate }) {
-  return boltz.subscribeSwapStatus({ swapId, onUpdate });
-}
-
 function resolveOnchainProvider(preferred) {
-  const provider = (preferred || ONCHAIN_PROVIDER || "boltz").toLowerCase();
+  const provider = (preferred || ONCHAIN_PROVIDER || "xpub").toLowerCase();
   if (provider === "xpub") return "xpub";
   if (provider === "btcpay") return "btcpay";
-  return "boltz";
+  throw new Error(`Unsupported on-chain provider: ${provider}`);
 }
 
 export async function createOnchainPaymentForOrder({
@@ -328,22 +171,15 @@ export async function createOnchainPaymentForOrder({
     };
   }
 
-  // Default: Boltz
-  return createOnchainSwapViaBoltz({
-    url,
-    apiKey,
-    walletId,
-    relayUrls,
-    amount: sats,
-    memo,
-    webhookUrl,
-    expiresIn
-  });
+  throw new Error("Unsupported on-chain provider");
 }
 
 export async function getOnchainStatus(paymentRow, { btcpayConfig } = {}) {
   if (!paymentRow) return { status: "FAILED" };
-  const providerHint = paymentRow?.onchainProvider || (paymentRow?.boltzSwapId ? "boltz" : undefined);
+  const providerHint = String(paymentRow.onchainProvider || "").toLowerCase();
+  if (!["xpub", "btcpay"].includes(providerHint)) {
+    throw new Error("Retired or unsupported payment provider");
+  }
   const provider = resolveOnchainProvider(providerHint);
   if (provider === "xpub") {
     // xpub provider already returns the full status payload; just forward it.
@@ -379,17 +215,7 @@ export async function getOnchainStatus(paymentRow, { btcpayConfig } = {}) {
     };
   }
 
-  const swapId = paymentRow.boltzSwapId || paymentRow.onchainSwapId || paymentRow.onchainId;
-  const { swap, mappedStatus, onchainAddress, onchainAmountSats, timeoutBlockHeight } =
-    await boltzSwapStatus({ swapId });
-
-  return {
-    status: mappedStatus,
-    rawStatus: swap?.status || "",
-    onchainAddress: onchainAddress || paymentRow.onchainAddress || "",
-    onchainAmountSats: onchainAmountSats || paymentRow.onchainAmountSats || 0,
-    timeoutBlockHeight
-  };
+  throw new Error("Unsupported on-chain provider");
 }
 
 /**

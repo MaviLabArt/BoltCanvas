@@ -1,19 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { createECDH } from "node:crypto";
-import { deriveRefundKey } from "../boltz.js";
 import { BIP32Factory } from "bip32";
 import * as ecc from "tiny-secp256k1";
 import * as bitcoin from "bitcoinjs-lib";
-
-it("serializes deterministic refund keys as usable hex", () => {
-  const options = { mnemonic: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" };
-  const key = deriveRefundKey(0, options);
-  expect(key.refundPrivateKey).toMatch(/^[0-9a-f]{64}$/);
-  const ecdh = createECDH("secp256k1");
-  ecdh.setPrivateKey(Buffer.from(key.refundPrivateKey, "hex"));
-  expect(ecdh.getPublicKey("hex", "compressed")).toBe(key.refundPublicKey);
-  expect(deriveRefundKey(0, options)).toEqual(key);
-});
 
 it("creates an XPUB payment with the expected derived address", async () => {
   const account = BIP32Factory(ecc).fromSeed(Buffer.alloc(32, 1)).neutered();

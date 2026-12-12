@@ -145,8 +145,14 @@ async function fetchAddressTxs(address) {
     throw new Error("Rate limited by mempool.space (HTTP 429)");
   }
 
-  const mempoolTxs = mempoolRes.ok ? await mempoolRes.json() : [];
-  const chainTxs = chainRes.ok ? await chainRes.json() : [];
+  if (!mempoolRes.ok || !chainRes.ok) {
+    throw new Error(
+      `XPUB API unavailable (mempool HTTP ${mempoolRes.status}, chain HTTP ${chainRes.status})`
+    );
+  }
+
+  const mempoolTxs = await mempoolRes.json();
+  const chainTxs = await chainRes.json();
   return { mempoolTxs, chainTxs };
 }
 
@@ -175,7 +181,13 @@ function findTxidPayingAddress(txs, address) {
 const MIN_SATS = Number(process.env.ONCHAIN_MIN_SATS || 0);
 const EXPIRES_SEC = Math.max(60, Number(process.env.ONCHAIN_INVOICE_EXPIRES_IN || 900)); // seconds
 const EXPIRES_MS = EXPIRES_SEC * 1000;
-const AMOUNT_TOLERANCE_PCT = Number(process.env.ONCHAIN_AMOUNT_TOLERANCE_PCT || 1);
+const configuredTolerance = Number(process.env.ONCHAIN_AMOUNT_TOLERANCE_PCT || 0);
+const AMOUNT_TOLERANCE_PCT =
+  Number.isFinite(configuredTolerance) &&
+  configuredTolerance >= 0 &&
+  configuredTolerance < 100
+    ? configuredTolerance
+    : 0;
 const DEBUG_XPUB = String(process.env.ONCHAIN_XPUB_DEBUG || "false").toLowerCase() === "true";
 
 export async function createOnchainPayment({ orderId, amountSats, memo }) {
@@ -206,8 +218,9 @@ export async function createOnchainPayment({ orderId, amountSats, memo }) {
 }
 
 function meetsAmount(expectedSats, receivedSats) {
-  if (!expectedSats) return receivedSats > 0;
-  const min = Math.floor(expectedSats * (1 - AMOUNT_TOLERANCE_PCT / 100));
+  if (!Number.isSafeInteger(expectedSats) || expectedSats <= 0) return false;
+  if (!Number.isSafeInteger(receivedSats) || receivedSats <= 0) return false;
+  const min = Math.ceil(expectedSats * (1 - AMOUNT_TOLERANCE_PCT / 100));
   return receivedSats >= min;
 }
 

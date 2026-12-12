@@ -15,7 +15,6 @@
     "bech32": "^2.0.0",
     "better-sqlite3": "^13.0.3",
     "bip32": "^5.0.1",
-    "bip39": "^3.1.0",
     "bitcoinjs-lib": "^7.0.2",
     "bs58check": "^4.0.0",
     "cookie-session": "^2.0.0",

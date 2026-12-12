@@ -13,6 +13,7 @@ import { createBufferCache } from "./buffer-cache.js";
 import { verifyEvent } from "nostr-tools/pure";
 import { nip19 } from "nostr-tools";
 import { buildNip05Response } from "./nip05-identities.js";
+import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
@@ -24,19 +25,15 @@ import { makeId, now } from "./utils.js";
 import {
   ensureBtcWalletId,
   createInvoiceSats,
-  createOnchainSwapViaBoltz,
   createOnchainPaymentForOrder,
   invoiceStatus,
   subscribeInvoiceStatus,
-  subscribeBoltzSwapStatus,
-  boltzSwapStatus,
   getOnchainStatus,
   startPaymentWatcher,
   PAYMENT_PROVIDER,
   ONCHAIN_PROVIDER,
   emitBtcpayStatus
 } from "./pay.js";
-import * as boltz from "./boltz.js";
 import * as btcpay from "./btcpay.js";
 
 // NEW: Nostr helpers
@@ -68,6 +65,12 @@ import { createNtfySender } from "./ntfy.js";
 import { verifySvixSignature } from "./svix.js";
 
 let nostrTestimonialsCache = { key: "", expiresAt: 0, data: [] };
+
+const resolvePublicNostrPubkey = createNip05ResolutionCache(resolveToPubkey, {
+  ttlMs: 5 * 60 * 1000,
+  negativeTtlMs: 30 * 1000,
+  maxEntries: 128
+});
 
 const app = express();
 const adminLoginLimiter = createAdminLoginLimiter();
@@ -142,11 +145,6 @@ const ONCHAIN_ENABLED = String(process.env.ONCHAIN_ENABLED || "true").toLowerCas
 const ONCHAIN_MIN_SATS = Math.max(0, Number(process.env.ONCHAIN_MIN_SATS || 0));
 const ONCHAIN_INVOICE_EXPIRES_IN = Math.max(600, Number(process.env.ONCHAIN_INVOICE_EXPIRES_IN || 7200)); // seconds
 
-// Boltz (on-chain → Lightning) defaults
-const BOLTZ_REST_URL = (process.env.BOLTZ_REST_URL || "https://api.boltz.exchange").replace(/\/+$/, "");
-const BOLTZ_WS_URL = process.env.BOLTZ_WS_URL || "wss://api.boltz.exchange/v2/ws";
-const BOLTZ_WEBHOOK_URL = process.env.BOLTZ_WEBHOOK_URL || "";
-const BOLTZ_WEBHOOK_SECRET = process.env.BOLTZ_WEBHOOK_SECRET || "";
 
 // Admin/session
 const ADMIN_PIN = process.env.ADMIN_PIN || "1234";
@@ -1166,7 +1164,7 @@ app.get("/api/public-settings", async (req, res) => {
   // Signing new comment proofs still requires the server private key.
   if (!nostrShopPubkey && settings.nostrNpub) {
     try {
-      nostrShopPubkey = await resolveToPubkey(settings.nostrNpub) || "";
+      nostrShopPubkey = await resolvePublicNostrPubkey(settings.nostrNpub) || "";
     } catch {
       nostrShopPubkey = "";
     }
@@ -1403,12 +1401,7 @@ app.get("/api/payments/config", (req, res) => {
     lightningProvider: PAYMENT_PROVIDER,
     onchainProvider: ONCHAIN_PROVIDER,
     onchainEnabled: ONCHAIN_ENABLED,
-    onchainMinSats: ONCHAIN_MIN_SATS,
-    boltz: {
-      rest: BOLTZ_REST_URL,
-      ws: BOLTZ_WS_URL,
-      webhookConfigured: !!BOLTZ_WEBHOOK_URL
-    }
+    onchainMinSats: ONCHAIN_MIN_SATS
   });
 });
 
@@ -2295,7 +2288,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     let inv;
     let created;
 
-    if (paymentMethod === "onchain" && ONCHAIN_PROVIDER !== "boltz") {
+    if (paymentMethod === "onchain") {
       const pre = Orders.create({
         ...baseOrderPayload,
         paymentHash: null,
@@ -2340,52 +2333,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
         throw e;
       }
     } else {
-      if (paymentMethod === "onchain") {
-        inv = await createOnchainSwapViaBoltz(
-          PAYMENT_PROVIDER === "blink"
-            ? {
-                url: BLINK_GRAPHQL_URL,
-                apiKey: BLINK_API_KEY,
-                walletId,
-                amount: total,
-                memo,
-                webhookUrl: BOLTZ_WEBHOOK_URL || undefined,
-                expiresIn: ONCHAIN_INVOICE_EXPIRES_IN
-              }
-            : PAYMENT_PROVIDER === "lnurl"
-              ? {
-                  amount: total,
-                  memo,
-                  webhookUrl: BOLTZ_WEBHOOK_URL || undefined,
-                  expiresIn: ONCHAIN_INVOICE_EXPIRES_IN
-                }
-            : PAYMENT_PROVIDER === "nwc"
-              ? {
-                  url: NWC_URL,
-                  relayUrls: NWC_RELAYS,
-                  amount: total,
-                  memo,
-                  webhookUrl: BOLTZ_WEBHOOK_URL || undefined,
-                  expiresIn: ONCHAIN_INVOICE_EXPIRES_IN
-                }
-            : PAYMENT_PROVIDER === "btcpay"
-              ? {
-                  url: BTCPAY_URL,
-                  apiKey: BTCPAY_API_KEY,
-                  walletId,
-                  amount: total,
-                  memo,
-                  orderRef,
-                  expiresIn: ONCHAIN_INVOICE_EXPIRES_IN
-                }
-              : {
-                  amount: total,
-                  memo,
-                  webhookUrl: BOLTZ_WEBHOOK_URL || undefined,
-                  expiresIn: ONCHAIN_INVOICE_EXPIRES_IN
-                }
-        );
-      } else {
+      {
         // Lightning-only (existing flow)
         inv = await createInvoiceSats(
           PAYMENT_PROVIDER === "blink"
@@ -2428,20 +2376,8 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
         ...baseOrderPayload,
         paymentHash: inv.paymentHash,
         paymentRequest: inv.paymentRequest,
-        boltzSwapId: inv.boltzSwapId || inv.swapId || "",
-        boltzAddress: inv.onchainAddress || "",
-        boltzExpectedAmountSats: inv.onchainAmountSats || 0,
-        boltzTimeoutBlockHeight: inv.timeoutBlockHeight || 0,
-        boltzRefundPrivKey: "",
-        boltzRefundPubKey: inv.boltzRefundPubKey || "",
-        boltzRedeemScript: "",
-        boltzRescueIndex: inv.boltzRescueIndex ?? inv.rescueIndex ?? null,
-        boltzSwapTree: "",
-        boltzStatus: inv.boltzStatus || "",
         lnurlVerifyUrl: inv.verifyUrl || "",
         lnurlExpiresAt: inv.expiresAt || 0,
-        onchainId: paymentMethod === "onchain" && ONCHAIN_PROVIDER !== "boltz" ? (inv.onchainId || inv.onchainSwapId || "") : "",
-        onchainSwapId: paymentMethod === "onchain" && ONCHAIN_PROVIDER === "boltz" ? (inv.boltzSwapId || inv.swapId || "") : "",
         onchainProvider: paymentMethod === "onchain" ? ONCHAIN_PROVIDER : "",
         onchainAddress: inv.onchainAddress || "",
         onchainAmountSats: inv.onchainAmountSats || 0,
@@ -2452,10 +2388,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     }
 
     const onchainIdOut = inv?.onchainId || inv?.onchainSwapId || created.onchainId || created.onchainSwapId || created.id;
-    const swapIdOut = (paymentMethod === "onchain" && ONCHAIN_PROVIDER === "boltz")
-      ? (inv?.boltzSwapId || inv?.swapId || created.onchainSwapId || "")
-      : "";
-
+    const swapIdOut = "";
     res.json({
       orderId: created.id,
       paymentMethod,
@@ -2567,55 +2500,30 @@ app.post("/api/zaps/create-invoice", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------
-// Boltz helpers (shared by status + SSE)
-// ---------------------------------------------------------------------
-const BOLTZ_FINAL_STATUSES = new Set(["PAID", "EXPIRED", "FAILED"]);
-
-async function handleBoltzStatusSideEffects({ swapId, mappedStatus, rawStatus }) {
-  if (!swapId) return null;
-  const orderBefore = Orders.updateBoltzStatus(swapId, rawStatus || "");
-  if (!orderBefore) return null;
-
-  if (mappedStatus === "PAID") {
-    const order = Orders.markPaidBySwapId(swapId);
-    if (order?.__justPaid && order?.items?.length) {
-      for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-    }
-    notifyPaidOnce(order);
-    try { await dmOrderUpdate(order, "PAID"); } catch {}
-    try { await sendOrderStatusEmail(order, "PAID"); } catch {}
-    return order;
-  }
-
-  if (mappedStatus === "EXPIRED") {
-    if (orderBefore.status === "PENDING") {
-      Orders.remove(orderBefore.id);
-    }
-    return orderBefore;
-  }
-
-  if (mappedStatus === "FAILED") {
-    return Orders.setStatus(orderBefore.id, "FAILED");
-  }
-
-  return orderBefore;
-}
-
 // Resolve a payment identifier into type + normalized ids
 function resolvePaymentById(id) {
   if (!id) return null;
   const bySwap = Orders.bySwapId(id);
   if (bySwap) {
-    const isBoltz = String(bySwap.onchainProvider || "").toLowerCase() === "boltz" || !!bySwap.boltzSwapId;
+    const isBoltz = String(bySwap.onchainProvider || "").toLowerCase() === "boltz" || (!bySwap.onchainProvider && !!bySwap.boltzSwapId);
     const swapId = isBoltz ? (bySwap.boltzSwapId || bySwap.onchainSwapId || id) : (bySwap.onchainId || bySwap.onchainSwapId || id);
     return { type: "onchain", swapId, order: bySwap };
   }
   const byHash = Orders.byPaymentHash(id);
-  if (byHash) return { type: "lightning", hash: byHash.paymentHash || id, order: byHash };
+  if (byHash) {
+    if (String(byHash.paymentMethod || "").toLowerCase() === "onchain") {
+      return {
+        type: "onchain",
+        swapId: byHash.onchainId || byHash.onchainSwapId || byHash.boltzSwapId || byHash.id,
+        order: byHash
+      };
+    }
+    return { type: "lightning", hash: byHash.paymentHash || id, order: byHash };
+  }
   const byId = Orders.get(id);
   if (!byId) return null;
   if (String(byId.paymentMethod || "").toLowerCase() === "onchain") {
-    const isBoltz = String(byId.onchainProvider || "").toLowerCase() === "boltz" || !!byId.boltzSwapId;
+    const isBoltz = String(byId.onchainProvider || "").toLowerCase() === "boltz" || (!byId.onchainProvider && !!byId.boltzSwapId);
     const swapId = isBoltz ? (byId.boltzSwapId || byId.onchainSwapId || byId.id) : (byId.onchainId || byId.onchainSwapId || byId.id);
     return { type: "onchain", swapId, order: byId };
   }
@@ -2672,7 +2580,7 @@ async function handleInvoiceStatus(req, res) {
 app.get("/api/invoices/:hash/status", handleInvoiceStatus);
 
 // ---------------------------------------------------------------------
-// On-chain (Boltz) swap status (polling)
+// On-chain payment status (polling)
 // ---------------------------------------------------------------------
 async function handleOnchainStatus(req, res) {
   try {
@@ -2687,11 +2595,11 @@ async function handleOnchainStatus(req, res) {
     res.setHeader("Surrogate-Control", "no-store");
 
     const orderProvider = String(
-      order.onchainProvider || (order.boltzSwapId ? "boltz" : ONCHAIN_PROVIDER) || ""
+      order.onchainProvider || ""
     ).toLowerCase();
 
     // If order already marked paid, short-circuit
-    if (String(order.status || "").toUpperCase() === "PAID") {
+    if (["PAID", "PREPARATION", "SHIPPED"].includes(String(order.status || "").toUpperCase())) {
       return res.json({
         status: "PAID",
         rawStatus: order.onchainStatus || order.boltzStatus || "invoice.paid",
@@ -2700,6 +2608,10 @@ async function handleOnchainStatus(req, res) {
         timeoutBlockHeight: order.boltzTimeoutBlockHeight || 0,
         onchainTxid: order.onchainTxid || ""
       });
+    }
+
+    if (!["xpub", "btcpay"].includes(orderProvider)) {
+      return res.status(410).json({ error: "Retired or unsupported payment provider" });
     }
 
     const statusPayload = await getOnchainStatus(order, {
@@ -2712,9 +2624,7 @@ async function handleOnchainStatus(req, res) {
     const timeoutBlockHeight = statusPayload?.timeoutBlockHeight || order.boltzTimeoutBlockHeight || 0;
     const onchainTxid = statusPayload?.onchainTxid || order.onchainTxid || "";
 
-    if (orderProvider === "boltz") {
-      await handleBoltzStatusSideEffects({ swapId, mappedStatus, rawStatus });
-    } else if (mappedStatus === "CONFIRMED") {
+    if (mappedStatus === "CONFIRMED") {
       const updated =
         Orders.markPaidBySwapId(swapId) ||
         Orders.markPaidByHash(order.paymentHash || order.id);
@@ -2732,8 +2642,17 @@ async function handleOnchainStatus(req, res) {
       Orders.setStatus(order.id, "FAILED");
     }
 
+    const persistedOrder = Orders.get(order.id);
+    const persistedPaid = ["PAID", "PREPARATION", "SHIPPED"].includes(
+      String(persistedOrder?.status || "").toUpperCase()
+    );
+
+    const responseStatus = persistedPaid
+      ? "PAID"
+      : mappedStatus === "PAID" ? "PENDING" : mappedStatus;
+
     res.json({
-      status: mappedStatus,
+      status: responseStatus,
       rawStatus,
       onchainAddress,
       onchainAmountSats,
@@ -2822,22 +2741,35 @@ async function handleInvoiceStream(req, res) {
 app.get("/api/invoices/:hash/stream", handleInvoiceStream);
 
 // ---------------------------------------------------------------------
-// On-chain (Boltz) SSE bridge
+// On-chain payment SSE bridge
 // ---------------------------------------------------------------------
 async function handleOnchainStream(req, res) {
   const swapId = req.params.swapId;
   const order = Orders.bySwapId(swapId) || Orders.get(swapId);
   if (!order) return res.status(404).json({ error: "Not found" });
   const orderProvider = String(
-    order.onchainProvider || (order.boltzSwapId ? "boltz" : ONCHAIN_PROVIDER) || ""
+    order.onchainProvider || ""
   ).toLowerCase();
+
+  if (!["xpub", "btcpay"].includes(orderProvider) &&
+      !["PAID", "PREPARATION", "SHIPPED"].includes(String(order.status || "").toUpperCase())) {
+    return res.status(410).json({ error: "Retired or unsupported payment provider" });
+  }
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders?.();
 
-  const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  const isPersistedPaid = () =>
+    ["PAID", "PREPARATION", "SHIPPED"].includes(
+      String(Orders.get(order.id)?.status || "").toUpperCase()
+    );
+
+  const send = (obj) => {
+    if (obj.status === "PAID" && !isPersistedPaid()) return;
+    res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  };
   const ping = () => res.write(`: ping\n\n`);
   const hb = setInterval(ping, 20000);
   const pollMs = Number(process.env.ONCHAIN_MEMPOOL_POLL_MS || (orderProvider === "btcpay" ? 5000 : 15000));
@@ -2866,6 +2798,7 @@ async function handleOnchainStream(req, res) {
     notifyPaidOnce(updated);
     try { await dmOrderUpdate(updated, "PAID"); } catch {}
     try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
+    if (!isPersistedPaid()) return;
     send({ ...payload, status: "PAID", rawStatus: rawStatus || payload.rawStatus || "invoice.paid" });
     closeAll();
   };
@@ -2885,20 +2818,7 @@ async function handleOnchainStream(req, res) {
       onchainAmountSats: statusPayload.onchainAmountSats ?? order.onchainAmountSats ?? order.boltzExpectedAmountSats ?? 0,
       timeoutBlockHeight: statusPayload.timeoutBlockHeight || order.boltzTimeoutBlockHeight || 0
     };
-    send(payload);
-
-    if (orderProvider === "boltz") {
-      await handleBoltzStatusSideEffects({ swapId, mappedStatus, rawStatus });
-      const latest = Orders.bySwapId(swapId) || order;
-      const alreadyPaid = String(latest.status || "").toUpperCase() === "PAID";
-      if (BOLTZ_FINAL_STATUSES.has(mappedStatus) || alreadyPaid) {
-        if (alreadyPaid && mappedStatus !== "PAID") {
-          send({ ...payload, status: "PAID", rawStatus: rawStatus || "invoice.paid" });
-        }
-        closeAll();
-      }
-      return;
-    }
+    if (!["PAID", "CONFIRMED"].includes(mappedStatus)) send(payload);
 
     if (mappedStatus === "CONFIRMED") {
       await finalizePaid(payload, rawStatus);
@@ -2918,19 +2838,16 @@ async function handleOnchainStream(req, res) {
       return;
     }
 
-    const latest = Orders.bySwapId(swapId) || order;
-    const alreadyPaid = String(latest.status || "").toUpperCase() === "PAID";
+    const alreadyPaid = isPersistedPaid();
     if (alreadyPaid) {
-      if (mappedStatus !== "PAID") {
-        send({ ...payload, status: "PAID", rawStatus: rawStatus || "invoice.paid" });
-      }
+      send({ ...payload, status: "PAID", rawStatus: rawStatus || "invoice.paid" });
       closeAll();
     }
   };
 
   try {
     const initialOrder = Orders.bySwapId(swapId);
-    if (String(initialOrder?.status || "").toUpperCase() === "PAID") {
+    if (isPersistedPaid()) {
       send({
         status: "PAID",
         rawStatus: initialOrder?.onchainStatus || initialOrder?.boltzStatus || "invoice.paid",
@@ -2952,41 +2869,17 @@ async function handleOnchainStream(req, res) {
     // ignore prime failure; SSE will still start
   }
 
-  if (orderProvider === "boltz") {
-    unsub = subscribeBoltzSwapStatus({
-      swapId,
-      onUpdate: async ({ swap, rawStatus, mappedStatus }) => {
-        const addr = swap?.lockupAddress || swap?.address || order.onchainAddress || order.boltzAddress || "";
-        const amt = Math.max(
-          0,
-          Math.floor(Number((swap?.expectedAmount ?? swap?.expected ?? order.onchainAmountSats ?? order.boltzExpectedAmountSats ?? 0)))
-        );
-        const timeout = Math.max(
-          0,
-          Math.floor(Number((swap?.timeoutBlockHeight ?? swap?.lockupTimeoutBlock ?? order.boltzTimeoutBlockHeight ?? 0)))
-        );
-        await handleStatus({
-          status: mappedStatus,
-          rawStatus,
-          onchainAddress: addr,
-          onchainAmountSats: amt,
-          timeoutBlockHeight: timeout
-        });
-      }
-    });
-  } else {
-    unsub = setInterval(async () => {
-      try {
-        const latestOrder = Orders.bySwapId(swapId) || order;
-        const statusPayload = await getOnchainStatus(latestOrder, {
-          btcpayConfig: { url: BTCPAY_URL, apiKey: BTCPAY_API_KEY, storeId: BTCPAY_STORE_ID }
-        });
-        await handleStatus(statusPayload);
-      } catch {
-        // ignore and continue
-      }
-    }, pollMs);
-  }
+  unsub = setInterval(async () => {
+    try {
+      const latestOrder = Orders.bySwapId(swapId) || order;
+      const statusPayload = await getOnchainStatus(latestOrder, {
+        btcpayConfig: { url: BTCPAY_URL, apiKey: BTCPAY_API_KEY, storeId: BTCPAY_STORE_ID }
+      });
+      await handleStatus(statusPayload);
+    } catch {
+      // ignore and continue
+    }
+  }, pollMs);
 
   req.on("close", () => closeAll());
 }
@@ -3004,52 +2897,6 @@ app.get("/api/payments/:id/stream", async (req, res) => {
   }
   req.params.hash = resolved.hash;
   return handleInvoiceStream(req, res);
-});
-
-// ---------------------------------------------------------------------
-// Boltz webhook (optional)
-// ---------------------------------------------------------------------
-app.get("/api/webhooks/boltz", (req, res) => {
-  if (!BOLTZ_WEBHOOK_URL) {
-    return res.status(503).json({ ok: false, error: "Boltz webhook not configured" });
-  }
-  return res.json({
-    ok: true,
-    note: "Send POST from Boltz to this URL with X-Boltz-Secret header",
-    configured: true,
-    requiresSecret: !!BOLTZ_WEBHOOK_SECRET
-  });
-});
-
-app.post("/api/webhooks/boltz", async (req, res) => {
-  try {
-    if (!BOLTZ_WEBHOOK_URL) {
-      return res.status(503).json({ error: "Boltz webhook not configured" });
-    }
-    if (!BOLTZ_WEBHOOK_SECRET) {
-      return res.status(503).json({ error: "BOLTZ_WEBHOOK_SECRET not configured" });
-    }
-    const providedSecret =
-      req.headers["x-boltz-secret"] ||
-      req.headers["x-webhook-secret"] ||
-      req.query?.token ||
-      "";
-    if (String(providedSecret) !== BOLTZ_WEBHOOK_SECRET) {
-      return res.status(401).json({ error: "Invalid webhook secret" });
-    }
-    const payload = req.body || {};
-    const data = payload.data || {};
-    const swapId = data.id || payload.id || "";
-    const rawStatus = data.status || payload.status || "";
-    if (!swapId || !rawStatus) {
-      return res.status(400).json({ error: "Invalid payload" });
-    }
-    const mappedStatus = boltz.mapBoltzStatus(rawStatus);
-    await handleBoltzStatusSideEffects({ swapId, mappedStatus, rawStatus });
-  } catch (e) {
-    console.warn("[boltz webhook] error:", e?.message || e);
-  }
-  res.status(204).end();
 });
 
 // ---------------------------------------------------------------------
@@ -3329,44 +3176,34 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
         try {
           if (o.paymentMethod === "onchain") {
             const provider = String(
-              o.onchainProvider || (o.boltzSwapId ? "boltz" : ONCHAIN_PROVIDER) || ""
+              o.onchainProvider || ""
             ).toLowerCase();
+            if (!["xpub", "btcpay"].includes(provider)) continue;
             try {
               const statusPayload = await getOnchainStatus(o, {
                 btcpayConfig: { url: BTCPAY_URL, apiKey: BTCPAY_API_KEY, storeId: BTCPAY_STORE_ID }
               });
               const mappedStatus = statusPayload?.status || "PENDING";
               const rawStatus = statusPayload?.rawStatus || mappedStatus;
-              if (provider === "boltz") {
-                await handleBoltzStatusSideEffects({
-                  swapId: o.boltzSwapId || o.onchainSwapId,
-                  mappedStatus,
-                  rawStatus
-                });
-                if (BOLTZ_FINAL_STATUSES.has(mappedStatus)) {
-                  continue;
+              if (mappedStatus === "CONFIRMED") {
+                const updated =
+                  Orders.markPaidBySwapId(o.onchainId || o.onchainSwapId || o.boltzSwapId) ||
+                  Orders.markPaidByHash(o.paymentHash || o.id);
+                if (updated?.__justPaid && updated?.items?.length) {
+                  for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
                 }
-              } else {
-                if (mappedStatus === "CONFIRMED") {
-                  const updated =
-                    Orders.markPaidBySwapId(o.onchainId || o.onchainSwapId || o.boltzSwapId) ||
-                    Orders.markPaidByHash(o.paymentHash || o.id);
-                  if (updated?.__justPaid && updated?.items?.length) {
-                    for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-                  }
-                  notifyPaidOnce(updated);
-                  try { await dmOrderUpdate(updated, "PAID"); } catch {}
-                  try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
-                  continue;
-                }
-                if (mappedStatus === "EXPIRED") {
-                  if (o.status === "PENDING") Orders.remove(o.id);
-                  continue;
-                }
-                if (mappedStatus === "FAILED") {
-                  Orders.setStatus(o.id, "FAILED");
-                  continue;
-                }
+                notifyPaidOnce(updated);
+                try { await dmOrderUpdate(updated, "PAID"); } catch {}
+                try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
+                continue;
+              }
+              if (mappedStatus === "EXPIRED") {
+                if (o.status === "PENDING") Orders.remove(o.id);
+                continue;
+              }
+              if (mappedStatus === "FAILED") {
+                Orders.setStatus(o.id, "FAILED");
+                continue;
               }
             } catch {
               // swallow and fall back to invoice polling
