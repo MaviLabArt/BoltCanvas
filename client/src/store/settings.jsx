@@ -54,6 +54,7 @@ function applySelectedFonts(displayFont, bodyFont) {
 }
 
 function loadCachedSettings() {
+  if (import.meta.env.VITE_PREVIEW_MODE === "true") return null;
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(CACHE_KEY);
@@ -74,6 +75,7 @@ const DEFAULT_THEME_TOKENS = {
 };
 
 function persistCachedSettings(val) {
+  if (import.meta.env.VITE_PREVIEW_MODE === "true") return;
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(val || {}));

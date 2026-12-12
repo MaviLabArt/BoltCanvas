@@ -1,3 +1,4 @@
+import { addImageProportions } from "./image-proportions.js";
 import "dotenv/config";
 import express from "express";
 import path from "path";
@@ -11,6 +12,7 @@ import sharp from "sharp";
 import { createBufferCache } from "./buffer-cache.js";
 import { verifyEvent } from "nostr-tools/pure";
 import { nip19 } from "nostr-tools";
+import { buildNip05Response } from "./nip05-identities.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
@@ -56,7 +58,12 @@ import {
   KIND_PRODUCT
 } from "./nostr.js";
 
-import { sendOrderStatusEmail, label as statusLabel } from "./email.js";
+import {
+  sendOrderStatusEmail,
+  sendCommissionEmail,
+  label as statusLabel
+} from "./email.js";
+import { createCommissionHandler } from "./commissions.js";
 import { createNtfySender } from "./ntfy.js";
 import { verifySvixSignature } from "./svix.js";
 
@@ -67,6 +74,7 @@ const adminLoginLimiter = createAdminLoginLimiter();
 // Disable ETag generation to avoid 304s on status endpoints (we rely on fresh payloads)
 app.set("etag", false);
 const TEST_MODE = process.env.NODE_ENV === "test";
+const PREVIEW_MODE = ["1", "true", "yes"].includes(String(process.env.PREVIEW_MODE || "").toLowerCase());
 
 // Trust reverse proxy (needed for secure cookies over HTTPS/CDN/reverse-proxy)
 app.set("trust proxy", 1);
@@ -264,7 +272,7 @@ app.use((req, res, next) => {
 });
 
 // prune PENDING > 1 day hourly
-setInterval(() => {
+if (!PREVIEW_MODE) setInterval(() => {
   try { Orders.prunePendingOlderThan(24 * 60 * 60 * 1000, 14 * 24 * 60 * 60 * 1000); } catch {}
 }, 60 * 60 * 1000);
 
@@ -1067,9 +1075,91 @@ function imageHandler({ thumb }) {
 // ---------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------
+
+// Preview isolation: expose only read-only storefront endpoints.
+if (PREVIEW_MODE) {
+  app.use((req, res, next) => {
+    const path = String(req.path || "").replace(/\/+$/, "") || "/";
+    if (path.toLowerCase() === "/.well-known/nostr.json") {
+      return res.status(403).json({ error: "Preview mode: endpoint disabled" });
+    }
+    if (path.toLowerCase() === String(BTCPAY_WEBHOOK_PATH).toLowerCase()) {
+      return res.status(403).json({ error: "Preview mode: endpoint disabled" });
+    }
+    const lowerPath = path.toLowerCase();
+    if (lowerPath !== "/api" && !lowerPath.startsWith("/api/")) return next();
+
+    const allowed =
+      req.method === "GET" && (
+        path === "/api/health" ||
+        path === "/api/public-settings" ||
+        path === "/api/public/store-logo" ||
+        path === "/api/public/nostr-testimonials" ||
+        path === "/api/public/preview-comments-settings" ||
+        path === "/api/products" ||
+        /^\/api\/products\/[^/]+$/.test(path) ||
+        /^\/api\/products\/[^/]+\/(image|thumb)\/\d+(\.[a-zA-Z0-9]+)?$/.test(path)
+      );
+
+    if (!allowed) {
+      return res.status(403).json({ error: "Preview mode: endpoint disabled" });
+    }
+    return next();
+  });
+}
+
+
+app.post(
+  "/api/public/commissions",
+  createCommissionHandler({
+    send: sendCommissionEmail,
+    disabled: PREVIEW_MODE || TEST_MODE
+  })
+);
+
 app.get("/api/health", (req, res) => res.json({ ok: true }));
 app.get("/api/public-settings", async (req, res) => {
   const settings = Settings.getPublic();
+    if (PREVIEW_MODE) {
+      const previewFields = [
+        "storeName", "contactNote", "logo", "logoDark", "logoLight", "logoWidthDesktop", "logoWidthMobile", "favicon",
+        "productsHeading", "featuredProductId", "featuredProductId2",
+        "heroLine", "heroEyebrow", "heroEyebrowIt",
+        "heroTitleLine", "heroTitleLineIt", "heroTitleAccent", "heroTitleAccentIt",
+        "heroDescription", "heroDescriptionIt",
+        "heroPrimaryCtaLabel", "heroPrimaryCtaLabelIt", "heroPrimaryCtaHref",
+        "heroSecondaryCtaLabel", "heroSecondaryCtaLabelIt", "heroSecondaryCtaHref",
+        "manifestoQuote", "manifestoQuoteIt", "brandCaption", "brandCaptionIt",
+        "homepageThoughtsEnabled", "manifestoEnabled", "manifestoSignature", "manifestoSignatureIt", "shippingEyebrow", "shippingEyebrowIt", "shippingTitleIt", "purchaseArtworkLabel", "purchaseArtworkLabelIt", "shippingStepTitle1", "shippingStepTitle1It", "shippingStepTitle2", "shippingStepTitle2It", "shippingStepTitle3", "shippingStepTitle3It", "shippingBullet1It", "shippingBullet2It", "shippingBullet3It",
+        "radiusScale", "displayFont", "bodyFont",
+        "aboutTitle", "aboutBody", "aboutImage", "aboutTitleIt", "aboutEyebrow", "aboutEyebrowIt", "aboutIntro", "aboutIntroIt", "aboutNoteHeading", "aboutNoteHeadingIt", "aboutBodyIt", "contactNoteIt", "heroPhotoCaption", "heroPhotoCaptionIt", "heroPhotoSignature", "heroPhotoSignatureIt",
+        "heroCtaLabel", "heroCtaHref",
+        "shippingTitle", "shippingBullet1", "shippingBullet2", "shippingBullet3",
+        "shippingZones", "shippingMode", "shippingDomesticCountry",
+        "shippingDomesticPriceSats", "shippingContinentPrices", "shippingOverrides",
+        "commissionTitle",
+        "commissionBody",
+        "commissionTitleIt",
+        "commissionEyebrow",
+        "commissionEyebrowIt",
+        "commissionIntro",
+        "commissionIntroIt",
+        "commissionBodyIt",
+        "commissionFormButton",
+        "commissionFormButtonIt"
+      ];
+      const safeSettings = Object.fromEntries(
+        previewFields.filter((key) => Object.prototype.hasOwnProperty.call(settings, key))
+          .map((key) => [key, settings[key]])
+      );
+      return res.json({
+        ...safeSettings,
+        nostrShopPubkey: "",
+        nostrCommentsEnabled: false,
+        nostrCommentsReadOnly: true
+      });
+    }
+
   let nostrShopPubkey = getShopPubkey();
 
   // Public identity is sufficient for reading and verifying shop comments.
@@ -1088,7 +1178,59 @@ app.get("/api/public-settings", async (req, res) => {
     nostrCommentsReadOnly: !getShopKeys()
   });
 });
+function readPreviewNostrSnapshot(filename) {
+  if (!PREVIEW_MODE) return null;
+
+  const directory = process.env.PREVIEW_NOSTR_SNAPSHOT;
+  if (!directory || !path.isAbsolute(directory)) return null;
+
+  try {
+    return JSON.parse(
+      fs.readFileSync(path.join(directory, filename), "utf8")
+    );
+  } catch {
+    return null;
+  }
+}
+
+app.get("/api/public/preview-comments-settings", (req, res) => {
+  if (!PREVIEW_MODE) return res.status(404).end();
+
+  res.set("Cache-Control", "no-store");
+
+  const data = readPreviewNostrSnapshot("comments-settings.json");
+
+  if (!data || !/^[a-f0-9]{64}$/i.test(data.nostrShopPubkey || "")) {
+    return res.status(503).json({ error: "Preview snapshot unavailable" });
+  }
+
+  return res.json({
+    nostrShopPubkey: data.nostrShopPubkey,
+    nostrRelays: Array.isArray(data.nostrRelays)
+      ? data.nostrRelays.filter(url =>
+          typeof url === "string" && url.startsWith("wss://")
+        )
+      : [],
+    nostrCommentsEnabled: data.nostrCommentsEnabled === true,
+    nostrBlockedPubkeys: data.nostrBlockedPubkeys || [],
+    nostrBlockedHashtags: data.nostrBlockedHashtags || [],
+    nostrCommentsReadOnly: true
+  });
+});
+
 app.get("/api/public/nostr-testimonials", async (req, res) => {
+  if (PREVIEW_MODE) {
+    res.set("Cache-Control", "no-store");
+
+    const data = readPreviewNostrSnapshot("testimonials.json");
+
+    return res.json({
+      testimonials: Array.isArray(data?.testimonials)
+        ? data.testimonials
+        : []
+    });
+  }
+
   const CACHE_TTL_MS = 5 * 60 * 1000;
 
   try {
@@ -1271,10 +1413,13 @@ app.get("/api/payments/config", (req, res) => {
 });
 
 // ✅ Restore full products (keep images array) and add a non-breaking mainImage helper
-app.get("/api/products", (req, res) => {
-  const list = Products.allPublic() || [];
+app.get("/api/products", async (req, res, next) => {
+  try {
+  const list = await addImageProportions(
+    Products.allPublic({ includeImageRecords: true }) || []
+  );
   const etagKey = list.map((p) => p.cacheTag).join("|");
-  const etag = strongEtag(`products:v4:${etagKey}`);
+  const etag = strongEtag(`products:v5:${etagKey}`);
   const alreadyFresh = req.headers["if-none-match"] && req.headers["if-none-match"] === etag;
 
   res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
@@ -1290,6 +1435,9 @@ app.get("/api/products", (req, res) => {
     return { ...rest, mainImageThumbUrl: thumb, mainImageUrl: main };
   });
   res.json(payload);
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/products/:id", (req, res) => {
@@ -1314,10 +1462,14 @@ app.get("/api/products/:id", (req, res) => {
 
   const absImageUrls = imageUrls.map((u) => ensureAbsoluteFromReq(req, u));
   const absThumbUrls = thumbUrls.map((u) => ensureAbsoluteFromReq(req, u));
-  const shopPubkey = getShopPubkey();
-  const nostrRow = ProductNostrPosts.get(p.id);
-  const dTag = nostrRow?.dTag || `product:${p.id}`;
-  const coordinates = (shopPubkey && dTag) ? buildCoordinates(KIND_PRODUCT, shopPubkey, dTag) : "";
+  // Preview never resolves or exposes Nostr product coordinates.
+  let coordinates = "";
+  if (!PREVIEW_MODE) {
+    const shopPubkey = getShopPubkey();
+    const nostrRow = ProductNostrPosts.get(p.id);
+    const dTag = nostrRow?.dTag || `product:${p.id}`;
+    coordinates = (shopPubkey && dTag) ? buildCoordinates(KIND_PRODUCT, shopPubkey, dTag) : "";
+  }
   const publicProduct = p.artworkStatus === "for_sale"
     ? p
     : (({ priceSats, ...rest }) => rest)(p);
@@ -1401,7 +1553,7 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // Admin: settings / products / orders
 // ---------------------------------------------------------------------
 app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), nostrShopPubkey: getShopPubkey() }));
-app.put("/api/admin/settings", requireAdmin, (req, res) => {
+app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
   // Persist all editable settings (incl. Nostr keys / relays / lightning address)
   const {
     storeName,
@@ -1409,23 +1561,45 @@ app.put("/api/admin/settings", requireAdmin, (req, res) => {
     logo,
     logoDark,
     logoLight,
+    logoWidthDesktop,
+    logoWidthMobile,
     favicon,
     productsHeading,
     featuredProductId,
+    featuredProductId2,
     heroLine,
+    heroEyebrow,
+    heroEyebrowIt,
+    heroTitleLine,
+    heroTitleLineIt,
+    heroTitleAccent,
+    heroTitleAccentIt,
+    heroDescription,
+    heroDescriptionIt,
+    heroPrimaryCtaLabel,
+    heroPrimaryCtaLabelIt,
+    heroPrimaryCtaHref,
+    heroSecondaryCtaLabel,
+    heroSecondaryCtaLabelIt,
+    heroSecondaryCtaHref,
+    manifestoQuote,
+    manifestoQuoteIt,
+    manifestoEnabled, manifestoSignature, manifestoSignatureIt, shippingEyebrow, shippingEyebrowIt, shippingTitleIt, purchaseArtworkLabel, purchaseArtworkLabelIt, shippingStepTitle1, shippingStepTitle1It, shippingStepTitle2, shippingStepTitle2It, shippingStepTitle3, shippingStepTitle3It, shippingBullet1It, shippingBullet2It, shippingBullet3It,
+    brandCaption,
+    brandCaptionIt,
     radiusScale,
     displayFont, bodyFont,
     // NEW:
-    aboutTitle, aboutBody, aboutImage,
+    aboutTitle, aboutBody, aboutImage, aboutTitleIt, aboutEyebrow, aboutEyebrowIt, aboutIntro, aboutIntroIt, aboutNoteHeading, aboutNoteHeadingIt, aboutBodyIt, contactNoteIt, heroPhotoCaption, heroPhotoCaptionIt, heroPhotoSignature, heroPhotoSignatureIt,
     heroCtaLabel, heroCtaHref,
     shippingTitle, shippingBullet1, shippingBullet2, shippingBullet3,
     shippingZones,
-    commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref,
+    commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref, commissionTitleIt, commissionEyebrow, commissionEyebrowIt, commissionIntro, commissionIntroIt, commissionBodyIt, commissionFormButton, commissionFormButtonIt,
     // NEW: Embedded Code
     embedCode,
     nostrTestimonials,
     // NEW Nostr/LN
-    nostrNpub, nostrNip05, nostrRelays, lightningAddress, nostrDefaultHashtags, nostrCommentsEnabled,
+    nostrNpub, nostrNip05, nostrAdditionalNip05Identities, nostrRelays, lightningAddress, nostrDefaultHashtags, nostrCommentsEnabled, homepageThoughtsEnabled,
     nostrBlockedPubkeys, nostrBlockedHashtags,
     // NEW Theme
     themeChoice,
@@ -1439,19 +1613,22 @@ app.put("/api/admin/settings", requireAdmin, (req, res) => {
     notifyEmailSubject_PAID, notifyEmailSubject_PREPARATION, notifyEmailSubject_SHIPPED,
     notifyEmailBody_PAID, notifyEmailBody_PREPARATION, notifyEmailBody_SHIPPED
   } = req.body || {};
-  res.json(
+  try {
+    res.json(
     Settings.setAll({
-      storeName, contactNote, logo, logoDark, logoLight, favicon, productsHeading, featuredProductId, heroLine, radiusScale,
+      storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
+      heroEyebrow, heroEyebrowIt, heroTitleLine, heroTitleLineIt, heroTitleAccent, heroTitleAccentIt, heroDescription, heroDescriptionIt, heroPrimaryCtaLabel, heroPrimaryCtaLabelIt, heroPrimaryCtaHref, heroSecondaryCtaLabel, heroSecondaryCtaLabelIt, heroSecondaryCtaHref, manifestoQuote, manifestoQuoteIt, brandCaption, brandCaptionIt, radiusScale,
       displayFont, bodyFont,
-      aboutTitle, aboutBody, aboutImage,
+      aboutTitle, aboutBody, aboutImage, aboutTitleIt, aboutEyebrow, aboutEyebrowIt, aboutIntro, aboutIntroIt, aboutNoteHeading, aboutNoteHeadingIt, aboutBodyIt, contactNoteIt, heroPhotoCaption, heroPhotoCaptionIt, heroPhotoSignature, heroPhotoSignatureIt,
       heroCtaLabel, heroCtaHref,
       shippingTitle, shippingBullet1, shippingBullet2, shippingBullet3,
+      manifestoEnabled, manifestoSignature, manifestoSignatureIt, shippingEyebrow, shippingEyebrowIt, shippingTitleIt, purchaseArtworkLabel, purchaseArtworkLabelIt, shippingStepTitle1, shippingStepTitle1It, shippingStepTitle2, shippingStepTitle2It, shippingStepTitle3, shippingStepTitle3It, shippingBullet1It, shippingBullet2It, shippingBullet3It,
       shippingZones,
-      commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref,
+      commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref, commissionTitleIt, commissionEyebrow, commissionEyebrowIt, commissionIntro, commissionIntroIt, commissionBodyIt, commissionFormButton, commissionFormButtonIt,
       // NEW: Embedded Code
       embedCode,
       nostrTestimonials,
-      nostrNpub, nostrNip05, nostrRelays, lightningAddress, nostrDefaultHashtags, nostrCommentsEnabled,
+      nostrNpub, nostrNip05, nostrAdditionalNip05Identities, nostrRelays, lightningAddress, nostrDefaultHashtags, nostrCommentsEnabled, homepageThoughtsEnabled,
       nostrBlockedPubkeys, nostrBlockedHashtags,
       themeChoice, themeTokens,
       smtpEnabled, smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass,
@@ -1462,7 +1639,16 @@ app.put("/api/admin/settings", requireAdmin, (req, res) => {
       notifyEmailSubject_PAID, notifyEmailSubject_PREPARATION, notifyEmailSubject_SHIPPED,
       notifyEmailBody_PAID, notifyEmailBody_PREPARATION, notifyEmailBody_SHIPPED
     })
-  );
+    );
+  } catch (error) {
+    if (error?.code === "INVALID_NIP05_IDENTITIES") {
+      return res.status(400).json({
+        ok: false,
+        error: error.message
+      });
+    }
+    return next(error);
+  }
 });
 
 // NEW: Admin products list (full objects with images[])
@@ -1972,28 +2158,25 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: "No items" });
     }
-    if (!sanitizedCustomer.address) {
-      return res.status(400).json({ error: "Shipping address is required" });
-    }
-    if (!sanitizedCustomer.city) {
-      return res.status(400).json({ error: "City is required" });
-    }
-    if (!sanitizedCustomer.province) {
-      return res.status(400).json({ error: "Province/State is required" });
-    }
-    if (!sanitizedCustomer.country) {
-      return res.status(400).json({ error: "Country is required" });
-    }
-    if (!sanitizedCustomer.contactPhone) {
-      return res.status(400).json({ error: "Phone number is required for shipping" });
-    }
-    const hasContact = [
-      sanitizedCustomer.contactEmail,
-      sanitizedCustomer.contactTelegram,
-      sanitizedCustomer.contactNostr
-    ].some((value) => !!value);
-    if (!hasContact) {
-      return res.status(400).json({ error: "Provide at least one contact method" });
+    const requiredCustomerFields = [
+      ["name", "Name"],
+      ["surname", "Surname"],
+      ["address", "Shipping address"],
+      ["city", "City"],
+      ["province", "Province/State"],
+      ["postalCode", "Postal code"],
+      ["country", "Country"],
+      ["contactPhone", "Phone number"],
+      ["contactEmail", "Email"]
+    ];
+
+    for (const [key, label] of requiredCustomerFields) {
+      if (typeof rawCustomer[key] !== "string" ||
+          !sanitizedCustomer[key]) {
+        return res.status(400).json({
+          error: label + " is required."
+        });
+      }
     }
 
     const country = sanitizedCustomer.country;
@@ -3027,44 +3210,19 @@ app.post("/api/nostr/comment/notify", async (req, res) => {
 // Sits before the Vite proxy/static so it works in DEV and PROD.
 // ---------------------------------------------------------------------
 app.get("/.well-known/nostr.json", async (req, res) => {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Cache-Control", "public, max-age=300");
+
   try {
-    const s = Settings.getAll();
+    const response = await buildNip05Response({
+      settings: Settings.getAll(),
+      requestedName: req.query.name,
+      resolvePubkey: resolveToPubkey,
+      relays: nostrRelays()
+    });
 
-    // Determine the username from settings (before any ?name= query)
-    const configuredName = String(s.nostrNip05 || "")
-      .split("@")[0]
-      .trim()
-      .toLowerCase();
-    const requestedName = String(req.query.name || "")
-      .trim()
-      .toLowerCase();
-    const name = configuredName || requestedName;
-
-    // Resolve pubkey to raw hex (accepts hex or npub in settings)
-    let hex = "";
-    const ident = String(s.nostrNpub || "").trim();
-    if (ident) {
-      try { hex = await resolveToPubkey(ident); } catch {}
-    }
-
-    // If not configured, return an empty mapping (valid JSON)
-    if (!hex || !name) {
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Cache-Control", "public, max-age=120");
-      return res.status(200).json({ names: {} });
-    }
-
-    const names = { [name]: hex };
-    const relaysArr = nostrRelays();
-    const relays = relaysArr?.length ? { [hex]: relaysArr } : undefined;
-
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
-
-    const payload = relays ? { names, relays } : { names };
-    return res.json(payload);
+    return res.status(200).json(response);
   } catch {
     return res.status(200).json({ names: {} });
   }
@@ -3125,8 +3283,8 @@ if (!DEV) {
 // Start server (bind 0.0.0.0 for LAN access) + WS upgrade for HMR
 // ---------------------------------------------------------------------
 let server = null;
-if (!TEST_MODE) {
-  server = app.listen(PORT, "0.0.0.0", () => {
+if (!TEST_MODE || PREVIEW_MODE) {
+  server = app.listen(PORT, process.env.HOST || "0.0.0.0", () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
   if (spaProxy) server.on("upgrade", spaProxy.upgrade);
@@ -3137,7 +3295,7 @@ if (!TEST_MODE) {
 // Marks orders PAID even if buyers close their browser, and notifies ntfy.
 // Also DMs buyer (if Nostr contact present).
 // ---------------------------------------------------------------------
-if (!TEST_MODE) (function startPaymentUpdatesWatcher() {
+if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
   if (PAYMENT_PROVIDER === "blink" && !BLINK_API_KEY) {
     console.warn("[PaymentWatcher] Skipped: BLINK_API_KEY missing while PAYMENT_PROVIDER=blink");
     return;
@@ -3162,7 +3320,7 @@ if (!TEST_MODE) (function startPaymentUpdatesWatcher() {
 // NEW: Background sweeper - keeps PENDING while valid; cancels on EXPIRED
 // Runs periodically so orders are cancelled even if the buyer closes the browser
 // ---------------------------------------------------------------------
-if (!TEST_MODE) (function startPendingInvoiceSweeper() {
+if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
   async function sweepPendingInvoices() {
     try {
       const all = Orders.all();
@@ -3264,7 +3422,7 @@ if (!TEST_MODE) (function startPendingInvoiceSweeper() {
 // Optional webhook receiver (disabled by default); add ntfy here too
 // NOTE: currently Blink-only. Keep guarded by ENABLE_WEBHOOKS.
 // ---------------------------------------------------------------------
-if (ENABLE_WEBHOOKS) {
+if (ENABLE_WEBHOOKS && !PREVIEW_MODE) {
   app.post("/api/webhooks/blink", async (req, res) => {
     try {
       if (!SVIX_SECRET) {

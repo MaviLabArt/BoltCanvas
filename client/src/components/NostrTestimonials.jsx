@@ -1,3 +1,4 @@
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
 import api from "../services/api.js";
@@ -97,11 +98,11 @@ function renderContent(content, profiles) {
 }
 
 export default function NostrTestimonials() {
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
   const [items, setItems] = useState([]);
   const [referencedProfiles, setReferencedProfiles] = useState({});
   const scrollRef = useRef(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
   const { settings } = useSettings();
 
   const relays = useMemo(
@@ -130,6 +131,8 @@ export default function NostrTestimonials() {
     let active = true;
 
     async function loadReferencedProfiles() {
+      if (import.meta.env.VITE_PREVIEW_MODE === "true") return;
+
       const identifiers = [...new Set(items.flatMap((item) => getReferences(item.content)))];
       const pubkeys = [...new Set(
         identifiers.map(getReferencedPubkey).filter(Boolean)
@@ -159,86 +162,41 @@ export default function NostrTestimonials() {
     };
   }, [items, relays]);
 
-  useEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return;
-
-    const updateScrollButtons = () => {
-      setCanScrollLeft(element.scrollLeft > 2);
-      setCanScrollRight(
-        element.scrollLeft + element.clientWidth < element.scrollWidth - 2
-      );
-    };
-
-    updateScrollButtons();
-    element.addEventListener("scroll", updateScrollButtons, { passive: true });
-
-    const observer = new ResizeObserver(updateScrollButtons);
-    observer.observe(element);
-
-    return () => {
-      element.removeEventListener("scroll", updateScrollButtons);
-      observer.disconnect();
-    };
-  }, [items.length]);
 
   if (!items.length) return null;
 
   return (
     <section
       aria-labelledby="nostr-testimonials-heading"
-      className="mt-8 mx-auto w-full max-w-6xl"
+      className="bc-nostr-content"
     >
-      <div className="mb-3 flex items-center justify-between gap-3 px-1">
-        <h2
-          id="nostr-testimonials-heading"
-          className="text-lg font-semibold"
-        >
-          They Loved It!
-        </h2>
+      <div className="section-heading">
+        <div>
+          <span className="eyebrow">
+            {tx("Words from collectors", "Parole dei collezionisti")}
+          </span>
+          <h2 id="nostr-testimonials-heading">
+            {language === "it"
+              ? <>A loro <em>è piaciuto!</em></>
+              : <>They <em>loved it!</em></>}
+          </h2>
+        </div>
         <div className="flex shrink-0 items-center gap-3">
-          <span className="text-xs text-white/60">
+          <span className="text-xs bc-nostr-muted">
             {items.length} {items.length === 1 ? "post" : "posts"}
           </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Scroll testimonials left"
-              title="Previous testimonials"
-              disabled={!canScrollLeft}
-              onClick={() =>
-                scrollRef.current?.scrollBy({
-                  left: -320,
-                  behavior: "smooth"
-                })
-              }
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-lg ring-1 ring-white/10 transition hover:bg-slate-800 disabled:cursor-default disabled:opacity-25"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              aria-label="Scroll testimonials right"
-              title="Next testimonials"
-              disabled={!canScrollRight}
-              onClick={() =>
-                scrollRef.current?.scrollBy({
-                  left: 320,
-                  behavior: "smooth"
-                })
-              }
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-lg ring-1 ring-white/10 transition hover:bg-slate-800 disabled:cursor-default disabled:opacity-25"
-            >
-              →
-            </button>
-          </div>
         </div>
       </div>
 
       <div
         ref={scrollRef}
-        className="flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        aria-label="Nostr testimonials. Use the arrow buttons or swipe to read more."
+        className="testimonial-grid horizontal-card-track"
+        tabIndex={0}
+        role="region"
+        aria-label={tx(
+          "Nostr testimonials. Scroll horizontally to read more.",
+          "Testimonianze Nostr. Scorri orizzontalmente per leggere gli altri post."
+        )}
       >
         {items.map((item) => {
           const author = item.author || {};
@@ -250,7 +208,7 @@ export default function NostrTestimonials() {
           return (
             <article
               key={item.id || item.identifier}
-              className="flex w-[min(84vw,320px)] shrink-0 snap-start flex-col self-stretch overflow-hidden rounded-2xl bg-slate-900 p-4 ring-1 ring-white/10"
+              className="testimonial-card bc-nostr-card"
             >
               <div className="mb-3 flex min-w-0 items-center gap-2">
                 {author.picture ? (
@@ -259,25 +217,25 @@ export default function NostrTestimonials() {
                     alt=""
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    className="h-8 w-8 shrink-0 rounded-full bg-slate-800 object-cover"
+                    className="h-8 w-8 shrink-0 rounded-full bc-nostr-surface object-cover"
                   />
                 ) : (
                   <div
                     aria-hidden="true"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs text-white/80"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bc-nostr-surface text-xs bc-nostr-text"
                   >
                     N
                   </div>
                 )}
 
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-white/90">
+                  <div className="truncate text-sm font-medium bc-nostr-author">
                     {author.name || "Nostr user"}
                   </div>
                   {date && validDate ? (
                     <time
                       dateTime={new Date(timestamp * 1000).toISOString()}
-                      className="text-xs text-white/60"
+                      className="text-xs bc-nostr-muted"
                     >
                       {date}
                     </time>
@@ -286,7 +244,7 @@ export default function NostrTestimonials() {
               </div>
 
               <p
-                className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white/80"
+                className="whitespace-pre-wrap break-words text-sm leading-relaxed bc-nostr-text"
                 style={{
                   display: "-webkit-box",
                   WebkitBoxOrient: "vertical",
@@ -307,7 +265,7 @@ export default function NostrTestimonials() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="Open testimonial image"
-                      className="block overflow-hidden rounded-xl bg-slate-800"
+                      className="block overflow-hidden rounded-xl bc-nostr-surface"
                     >
                       <img
                         src={url}
@@ -321,14 +279,14 @@ export default function NostrTestimonials() {
                 </div>
               ) : null}
 
-              <div className="mt-auto border-t border-white/10 pt-3">
+              <div className="mt-auto border-t bc-nostr-border pt-3">
                 <a
                   href={item.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-white/70 underline decoration-white/20 underline-offset-4 transition hover:text-white"
+                  className="text-xs bc-nostr-muted underline decoration-current/30 underline-offset-4 transition hover:opacity-75"
                 >
-                  Read original on Nostr ↗
+                  {tx("Read original on Nostr ↗", "Leggi su Nostr ↗")}
                 </a>
               </div>
             </article>

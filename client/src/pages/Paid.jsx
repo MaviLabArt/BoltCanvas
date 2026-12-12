@@ -3,6 +3,32 @@ import { useParams, Link } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
 import { formatSats } from "../utils/format.js";
 import QR from "../components/QR.jsx";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
+
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+
+const DEMO_ORDER = {
+  id: "DEMO-001",
+  status: "PAID",
+  paymentMethod: "lightning",
+  items: [{
+    productId: "demo-artwork",
+    title: "Demo artwork",
+    qty: 1,
+    priceSats: 150000
+  }],
+  subtotalSats: 150000,
+  shippingSats: 0,
+  totalSats: 150000,
+  name: "Demo",
+  surname: "Customer",
+  address: "Demo address",
+  country: "Italy",
+  contactEmail: "customer@example.invalid",
+  courier: "Demo courier",
+  tracking: "DEMO-TRACKING-001",
+  notes: ""
+};
 
 /**
  * Paid page:
@@ -17,6 +43,9 @@ import QR from "../components/QR.jsx";
  */
 export default function Paid() {
   const { hash } = useParams();
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
+  const [demoStatus, setDemoStatus] = useState("PAID");
 
   const [orders, setOrders] = useState([]);
   const [order, setOrder] = useState(null);
@@ -24,7 +53,7 @@ export default function Paid() {
   const [prodCache, setProdCache] = useState({}); // productId -> product detail (with thumbUrls)
   const [copying, setCopying] = useState({ id: false });
 
-  const statusUpper = useMemo(() => String(order?.status || "PAID").toUpperCase(), [order?.status]);
+  const statusUpper = useMemo(() => String(order?.status || "").toUpperCase(), [order?.status]);
   const paymentMethod = useMemo(
     () => String(order?.paymentMethod || "lightning").toLowerCase(),
     [order?.paymentMethod]
@@ -35,7 +64,7 @@ export default function Paid() {
   const paymentInFlight = statusUpper === "MEMPOOL" || statusUpper === "CONFIRMED";
   const isShipped = statusUpper === "SHIPPED";
   const isPrep = statusUpper === "PREPARATION" || isShipped;
-  const isPaid = statusUpper === "PAID" || isPrep || paymentInFlight;
+  const isPaid = statusUpper === "PAID" || isPrep;
   const invoiceSats = Math.max(0, Number(order?.totalSats || 0));
   const onchainAmountSats = Math.max(
     0,
@@ -62,6 +91,14 @@ export default function Paid() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      if (PREVIEW_MODE) {
+        setOrder({
+          ...DEMO_ORDER,
+          status: demoStatus
+        });
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const r = await api.get("/orders/mine");
@@ -112,9 +149,10 @@ export default function Paid() {
     }
     load();
     return () => { cancelled = true; };
-  }, [hash]);
+  }, [hash, demoStatus]);
 
   useEffect(() => {
+    if (PREVIEW_MODE) return;
     const hashRef = order?.paymentHash;
     const swapRef = order?.onchainId || order?.onchainSwapId || order?.boltzSwapId;
     if (!order || !isPendingLike) return;
@@ -209,35 +247,73 @@ export default function Paid() {
   }
   const isFailed = statusUpper === "FAILED" || statusUpper === "EXPIRED";
 
-  const firstStepLabel = isFailed
-    ? "Payment not completed"
+  const firstStepLabel = !order
+    ? tx("Awaiting order details", "In attesa dei dettagli dell’ordine")
+    : isFailed
+    ? tx("Payment not completed", "Pagamento non completato")
     : isPendingLike
-      ? "Awaiting payment"
-      : "Payment received";
-  const firstStepCopy = isFailed
-    ? "This invoice was not completed. Create a new one from checkout."
+      ? tx("Awaiting payment", "In attesa del pagamento")
+      : tx("Payment received", "Pagamento ricevuto");
+  const firstStepCopy = !order
+    ? ""
+    : isFailed
+    ? tx("This invoice was not completed. Create a new one from checkout.", "Pagamento non completato. Crea una nuova fattura dalla cassa.")
     : isPendingLike
-      ? "Pay the invoice to confirm your order."
-      : "We’re verifying and tagging your order.";
+      ? tx("Pay the invoice to confirm your order.", "Completa il pagamento per confermare l’ordine.")
+      : tx("We’re verifying and tagging your order.", "Il pagamento è stato ricevuto.");
 
   const heroTitle = (() => {
-    if (isShipped) return <>🎉 Great news, your order has shipped! 🚚</>;
-    if (paymentInFlight) return <>We detected your payment</>;
-    if (isPendingLike) return <>Awaiting your payment</>;
-    if (isFailed) return <>Payment not completed</>;
-    return <>Payment received <span role="img" aria-label="party">🎉</span></>;
+    if (loading) return tx("Loading your order…", "Caricamento dell’ordine…");
+    if (!order) return tx("Order not found", "Ordine non trovato");
+    if (isShipped) return tx("Your order has shipped", "Il tuo ordine è stato spedito");
+    if (paymentInFlight) return tx("Payment detected", "Pagamento rilevato");
+    if (isPendingLike) return tx("Awaiting your payment", "In attesa del pagamento");
+    if (isFailed) return tx("Payment not completed", "Pagamento non completato");
+    if (isPrep) return tx("Your order is being prepared", "Il tuo ordine è in preparazione");
+    if (isPaid) return tx("Payment received", "Pagamento ricevuto");
+    return tx("Order status", "Stato dell’ordine");
   })();
 
   const heroSubtitle = (() => {
-    if (isShipped) return "Below are your shipment details and your receipt.";
-    if (paymentInFlight) return "We saw your transaction and will mark the order paid as soon as it finalizes.";
-    if (isPendingLike) return "Finish the invoice below if you lost it after reloading the page.";
-    if (isFailed) return "This invoice was not completed. You can restart checkout if you still want the order.";
-    return <>Thank you! We’ll contact you within <span className="font-semibold">24 hours</span> to confirm shipping details.</>;
+    if (loading || !order) return "";
+    if (isShipped) return tx("Below are your shipment details and your receipt.", "Qui trovi i dettagli della spedizione e la ricevuta.");
+    if (paymentInFlight) return tx("We saw your transaction and will mark the order paid as soon as it finalizes.", "Abbiamo rilevato la transazione. Il pagamento sarà registrato appena confermato.");
+    if (isPendingLike) return tx("Finish the invoice below if you lost it after reloading the page.", "Puoi completare il pagamento utilizzando la fattura qui sotto.");
+    if (isFailed) return tx("This invoice was not completed. You can restart checkout if you still want the order.", "Il pagamento non è stato completato. Puoi tornare alla cassa.");
+    return tx(
+      "Thank you! We’ll contact you within 24 hours to confirm shipping details.",
+      "Grazie! Ti contatteremo entro 24 ore per confermare i dettagli della spedizione."
+    );
   })();
 
   return (
-    <section className="pt-8 md:pt-12">
+    <section className="pt-8 md:pt-12 bc-order-page">
+      {PREVIEW_MODE && (
+        <div className="bc-order-demo">
+          <strong>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</strong>
+          <p>{tx(
+            "Fictional order. No payment, shipment or notification.",
+            "Ordine fittizio. Nessun pagamento, spedizione o notifica."
+          )}</p>
+          <div className="bc-order-demo-controls">
+            {[
+              ["PAID", tx("Paid", "Pagato")],
+              ["PREPARATION", tx("Preparation", "In preparazione")],
+              ["SHIPPED", tx("Shipped", "Spedito")]
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={demoStatus === value}
+                className="filter"
+                onClick={() => setDemoStatus(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="max-w-4xl mx-auto grid gap-6">
         {/* Header / hero */}
         <div className="rounded-3xl p-6 md:p-8 bg-slate-900 ring-1 ring-white/10 relative overflow-hidden">
@@ -269,7 +345,7 @@ export default function Paid() {
               {order?.id ? (
                 <div className="ml-auto flex items-center gap-2">
                   <div className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 font-mono text-sm">
-                    <span className="text-white/70 mr-2">Order ID</span>
+                    <span className="text-white/70 mr-2">{tx("Order ID", "ID ordine")}</span>
                     <span className="font-semibold">{order.id}</span>
                   </div>
                   <button
@@ -277,7 +353,7 @@ export default function Paid() {
                     className="text-xs px-2 py-1 rounded-lg bg-slate-800 ring-1 ring-white/10"
                     title="Copy order ID"
                   >
-                    {copying.id ? "Copied!" : "Copy"}
+                    {copying.id ? tx("Copied!", "Copiato!") : tx("Copy", "Copia")}
                   </button>
                 </div>
               ) : null}
@@ -287,11 +363,11 @@ export default function Paid() {
             {isShipped && (
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <div className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10">
-                  <span className="text-white/70 mr-2">Courier</span>
+                  <span className="text-white/70 mr-2">{tx("Courier", "Corriere")}</span>
                   <span className="font-semibold">{order?.courier || "-"}</span>
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 break-all">
-                  <span className="text-white/70 mr-2">Tracking</span>
+                  <span className="text-white/70 mr-2">{tx("Tracking", "Tracciamento")}</span>
                   <span className="font-semibold">{order?.tracking || "-"}</span>
                 </div>
               </div>
@@ -304,12 +380,12 @@ export default function Paid() {
             <div className="flex flex-wrap items-start gap-3">
               <div className="flex-1 min-w-[240px]">
                 <div className="text-lg font-semibold">
-                  {paymentInFlight ? "Payment in progress" : "Complete your payment"}
+                  {paymentInFlight ? tx("Payment in progress", "Pagamento in corso") : tx("Complete your payment", "Completa il pagamento")}
                 </div>
                 <div className="mt-1 text-white/70">
                   {paymentInFlight
-                    ? "We detected your transaction and will confirm it automatically."
-                    : "If you reloaded the page, you can pay the same invoice again below."}
+                    ? tx("We detected your transaction and will confirm it automatically.", "Abbiamo rilevato la transazione. La conferma sarà automatica.")
+                    : tx("If you reloaded the page, you can pay the same invoice again below.", "Se hai ricaricato la pagina, puoi recuperare la fattura qui sotto.")}
                 </div>
               </div>
               <span className={`inline-flex items-center gap-2 px-2 py-1 rounded-xl text-xs ring-1 ${statusBadgeClasses(statusUpper)}`}>
@@ -349,7 +425,7 @@ export default function Paid() {
                     )
                   )}
                   <div className="mt-2 text-xs text-white/60 text-center px-2">
-                    {isLightning ? "Scan to pay the Lightning invoice." : "Scan to pay on-chain."}
+                    {isLightning ? tx("Scan to pay the Lightning invoice.", "Scansiona per pagare tramite Lightning.") : tx("Scan to pay on-chain.", "Scansiona per pagare on-chain.")}
                   </div>
                 </div>
                 <div className="space-y-3">
@@ -362,19 +438,19 @@ export default function Paid() {
                   {isLightning ? (
                     <>
                       <div className="px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10 font-mono text-xs break-all">
-                        {order?.paymentRequest || "Missing invoice"}
+                        {order?.paymentRequest || tx("Missing invoice", "Fattura non disponibile")}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => copy(order?.paymentRequest, "invoice")}
                           className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
                         >
-                          {copying.invoice ? "Copied!" : "Copy invoice"}
+                          {copying.invoice ? tx("Copied!", "Copiato!") : tx("Copy invoice", "Copia fattura")}
                         </button>
                         {lightningUri ? (
                           <a
                             href={lightningUri}
-                            className="px-3 py-2 rounded-xl bg-indigo-500/90 hover:bg-indigo-500 ring-1 ring-white/10"
+                            className="px-3 py-2 rounded-xl bc-order-primary ring-1 ring-white/10"
                           >
                             Open wallet
                           </a>
@@ -384,27 +460,27 @@ export default function Paid() {
                   ) : (
                     <>
                       <div className="px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10 font-mono text-xs break-all">
-                        {order?.onchainAddress || order?.boltzAddress || "Missing address"}
+                        {order?.onchainAddress || order?.boltzAddress || tx("Missing address", "Indirizzo non disponibile")}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
                           onClick={() => copy(order?.onchainAddress || order?.boltzAddress, "address")}
                           className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
                         >
-                          {copying.address ? "Copied!" : "Copy address"}
+                          {copying.address ? tx("Copied!", "Copiato!") : tx("Copy address", "Copia indirizzo")}
                         </button>
                         {bip21 ? (
                           <button
                             onClick={() => copy(bip21, "bip21")}
                             className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
                           >
-                            {copying.bip21 ? "Copied!" : "Copy BIP21"}
+                            {copying.bip21 ? tx("Copied!", "Copiato!") : tx("Copy BIP21", "Copia BIP21")}
                           </button>
                         ) : null}
                         {bip21 ? (
                           <a
                             href={bip21}
-                            className="px-3 py-2 rounded-xl bg-indigo-500/90 hover:bg-indigo-500 ring-1 ring-white/10"
+                            className="px-3 py-2 rounded-xl bc-order-primary ring-1 ring-white/10"
                           >
                             Open wallet
                           </a>
@@ -428,9 +504,9 @@ export default function Paid() {
         {/* Receipt / summary */}
         <div className="rounded-3xl p-6 md:p-7 bg-slate-900 ring-1 ring-white/10">
           <div className="flex items-center gap-3">
-            <div className="text-lg font-semibold">Order summary</div>
+            <div className="text-lg font-semibold">{tx("Order summary", "Riepilogo ordine")}</div>
             {loading && (
-              <div className="ml-auto text-xs text-white/60">Loading your order…</div>
+              <div className="ml-auto text-xs text-white/60">{tx("Loading your order…", "Caricamento dell’ordine…")}</div>
             )}
             {!loading && !order && (
               <div className="ml-auto text-xs text-white/60">
@@ -450,9 +526,9 @@ export default function Paid() {
                     <li key={`${it.productId || i}-${i}`} className="py-3 flex items-center gap-3">
                       <div className="h-16 w-20 rounded-xl bg-slate-950 ring-1 ring-white/10 overflow-hidden grid place-items-center">
                         {src ? (
-                          <img src={src} alt="" className="h-full w-full object-cover" />
+                          <img src={src} alt="" className="h-full w-full object-contain" />
                         ) : (
-                          <span className="text-xs text-white/40">No image</span>
+                          <span className="text-xs text-white/40">{tx("No image", "Nessuna immagine")}</span>
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -470,21 +546,21 @@ export default function Paid() {
               {/* Totals */}
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm">Subtotal</div>
+                  <div className="text-white/70 text-sm">{tx("Subtotal", "Subtotale")}</div>
                   <div className="font-semibold">{formatSats(order.subtotalSats)} sats</div>
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm">Shipping</div>
+                  <div className="text-white/70 text-sm">{tx("Shipping", "Spedizione")}</div>
                   <div className="text-right">
                     {Number(order.shippingSats || 0) === 0 ? (
-                      <span className="font-semibold uppercase">FREE</span>
+                      <span className="font-semibold uppercase">{tx("FREE", "GRATUITA")}</span>
                     ) : (
                       <span className="font-semibold">{formatSats(order.shippingSats)} sats</span>
                     )}
                   </div>
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm">Total</div>
+                  <div className="text-white/70 text-sm">{tx("Total", "Totale")}</div>
                   <div className="font-semibold">{formatSats(order.totalSats)} sats</div>
                 </div>
               </div>
@@ -492,7 +568,7 @@ export default function Paid() {
               {/* Address + Contacts + Notes */}
               <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm mb-1">Ship to</div>
+                  <div className="text-white/70 text-sm mb-1">{tx("Ship to", "Indirizzo di spedizione")}</div>
                   <div className="whitespace-pre-wrap break-words">
                     {[
                       `${(order.name || "").trim()} ${(order.surname || "").trim()}`.trim(),
@@ -505,7 +581,7 @@ export default function Paid() {
                   </div>
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm mb-1">Contacts</div>
+                  <div className="text-white/70 text-sm mb-1">{tx("Contacts", "Contatti")}</div>
                   <div className="space-y-1 break-words">
                     {order.contactEmail ? (
                       <div>Email: <a className="underline break-all" href={`mailto:${order.contactEmail}`}>{order.contactEmail}</a></div>
@@ -519,7 +595,7 @@ export default function Paid() {
                   </div>
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
-                  <div className="text-white/70 text-sm mb-1">Notes</div>
+                  <div className="text-white/70 text-sm mb-1">{tx("Notes", "Note")}</div>
                   {String(order.notes || "").trim()
                     ? <div className="whitespace-pre-wrap break-words">{order.notes}</div>
                     : <div className="text-white/50">—</div>}
@@ -531,7 +607,7 @@ export default function Paid() {
 
         {/* Timeline / what's next */}
         <div className="rounded-3xl p-6 md:p-7 bg-slate-900 ring-1 ring-white/10">
-          <div className="text-lg font-semibold mb-3">What happens next</div>
+          <div className="text-lg font-semibold mb-3">{tx("What happens next", "Il percorso del tuo ordine")}</div>
           <div className="grid sm:grid-cols-3 gap-3">
             <div className={`px-4 py-3 rounded-2xl ring-1 ${stepClasses(isPaid)}`}>
               <div className="font-semibold flex items-center gap-2">
@@ -545,7 +621,7 @@ export default function Paid() {
                 <span className={`inline-block h-2.5 w-2.5 rounded-full ${isPrep ? "bg-emerald-400" : "bg-white/30"}`} />
                 Preparation
               </div>
-              <div className="text-sm text-white/70 mt-1">We pack your order with care.</div>
+              <div className="text-sm text-white/70 mt-1">{tx("We pack your order with care.", "Prepariamo il tuo ordine con cura.")}</div>
             </div>
             <div className={`px-4 py-3 rounded-2xl ring-1 ${stepClasses(isShipped)}`}>
               <div className="font-semibold flex items-center gap-2">
@@ -565,19 +641,19 @@ export default function Paid() {
             onClick={() => window.print()}
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
           >
-            Print receipt
+            {tx("Print receipt", "Stampa ricevuta")}
           </button>
           <Link
             to="/orders"
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
           >
-            View my orders
+            {tx("View my orders", "I miei ordini")}
           </Link>
           <Link
             to="/"
-            className="px-4 py-3 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500"
+            className="px-4 py-3 rounded-2xl bc-order-primary"
           >
-            Back to Home
+            {tx("Back to Home", "Torna alla homepage")}
           </Link>
         </div>
       </div>

@@ -1,20 +1,48 @@
+import ScrollReveal from "./ScrollReveal.jsx";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchRecentProductComments } from "../nostr/read-comments.js";
 import { fetchProfilesForEvents } from "../nostr/profiles.js";
 import { normalizeComments } from "../nostr/normalize.js";
 import { useSettings } from "../store/settings.jsx";
+import api from "../services/api.js";
+
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 import { Link } from "react-router-dom";
 import { isEventBlocked, makeBlockedSets, nostrCommentsEnabled } from "../nostr/config.js";
 
 export default function RecentCommentsStrip({ products }) {
-  const { settings } = useSettings();
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
+  const { settings: storefrontSettings } = useSettings();
+  const [previewSettings, setPreviewSettings] = useState(null);
+
+  useEffect(() => {
+    if (!PREVIEW_MODE) return;
+
+    let active = true;
+
+    api.get("/public/preview-comments-settings")
+      .then(response => {
+        if (active) setPreviewSettings(response.data);
+      })
+      .catch(() => {
+        if (active) setPreviewSettings(null);
+      });
+
+    return () => { active = false; };
+  }, []);
+
+  const settings = PREVIEW_MODE
+    ? previewSettings
+    : storefrontSettings;
   const relays = useMemo(() => settings?.nostrRelays, [settings]);
   const storePubkey = useMemo(() => String(settings?.nostrShopPubkey || "").toLowerCase(), [settings]);
   const enabled = nostrCommentsEnabled(settings) && !!storePubkey;
   const [comments, setComments] = useState([]);
   const blocked = useMemo(() => makeBlockedSets(settings), [settings]);
 
-  if (!enabled) return null;
+
 
   useEffect(() => {
     let cancelled = false;
@@ -48,45 +76,63 @@ export default function RecentCommentsStrip({ products }) {
     return map;
   }, [products]);
 
-  if (!comments.length) return null;
+  const visibleComments = comments.filter(comment => {
+    const product = productMap.get(String(comment.productId));
+    return product && product.artworkStatus !== "hidden";
+  });
+
+  if (!enabled || !visibleComments.length) return null;
 
   return (
-    <section className="mt-12">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-lg font-semibold">Your Thoughts!</h3>
-        <span className="text-xs text-white/60">Live from Nostr</span>
+    <section className="thoughts-section bc-nostr-content" id="thoughts" aria-labelledby="nostr-thoughts-heading">
+      <ScrollReveal variant="editorial">
+      <div className="section-heading">
+        <div>
+          <span className="eyebrow">
+            {tx("A space for conversation", "Uno spazio per dialogare")}
+          </span>
+          <h2 id="nostr-thoughts-heading">
+            {language === "it"
+              ? <>I tuoi <em>pensieri!</em></>
+              : <>Your <em>thoughts!</em></>}
+          </h2>
+        </div>
+        <span className="bc-nostr-source">
+          {tx("Live from Nostr", "In diretta da Nostr")}
+        </span>
       </div>
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {comments.map((c) => {
-          const product = productMap.get(c.productId);
+      <div className="thoughts-grid horizontal-card-track">
+        {visibleComments.map((c) => {
+          const product = productMap.get(String(c.productId));
+          if (!product || product.artworkStatus === "hidden") return null;
           const thumb = product?.mainImageThumbUrl || product?.mainImageThumbAbsoluteUrl || product?.mainImageUrl || product?.mainImageAbsoluteUrl || "";
           return (
             <div
               key={c.id}
-              className="min-w-[240px] max-w-[280px] rounded-2xl bg-slate-900 ring-1 ring-white/10 p-3 flex flex-col gap-3"
+              className="thought-card bc-nostr-card"
             >
               <div className="flex items-start gap-3">
                 <a
                   href={`https://njump.me/${c.npub || ""}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="h-8 w-8 rounded-full overflow-hidden bg-slate-800 ring-1 ring-white/10 flex-shrink-0"
+                  className="h-8 w-8 rounded-full overflow-hidden bc-nostr-surface ring-1 bc-nostr-ring flex-shrink-0"
                   title="View on njump"
                 >
                   {c.profile?.picture ? (
-                    <img src={c.profile.picture} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    <img src={c.profile.picture} referrerPolicy="no-referrer" alt="" className="h-full w-full object-cover" loading="lazy" />
                   ) : (
-                    <div className="h-full w-full grid place-items-center text-[11px] text-white/70">
+                    <div className="h-full w-full grid place-items-center text-[11px] bc-nostr-muted">
                       {(c.profile?.name || c.shortNpub || "??").slice(0, 2)}
                     </div>
                   )}
                 </a>
                 <div className="flex-1 min-w-0 space-y-1">
-                  <div className="text-xs text-white/60 flex justify-between gap-2">
+                  <div className="text-xs bc-nostr-muted flex justify-between gap-2">
                     <span className="truncate">{c.profile?.name || c.shortNpub}</span>
                     <span>{new Date((c.createdAt || 0) * 1000).toLocaleDateString()}</span>
                   </div>
-                  <div className="text-sm text-white/80 line-clamp-3 whitespace-pre-wrap break-words">
+                  <div className="text-sm bc-nostr-text line-clamp-3 whitespace-pre-wrap break-words">
                     {c.content}
                   </div>
                 </div>
@@ -95,13 +141,13 @@ export default function RecentCommentsStrip({ products }) {
                 {product ? (
                   <Link
                     to={`/product/${product.id}`}
-                    className="text-xs font-medium text-indigo-200 flex items-center gap-3 hover:text-indigo-100"
+                    className="text-xs font-medium bc-nostr-link flex items-center gap-3 hover:opacity-75"
                   >
                     {thumb ? (
                       <img
                         src={thumb}
                         alt=""
-                        className="h-10 w-10 rounded-lg object-cover ring-1 ring-white/10"
+                        className="h-10 w-10 rounded-lg object-cover ring-1 bc-nostr-ring"
                         loading="lazy"
                       />
                     ) : null}
@@ -111,13 +157,14 @@ export default function RecentCommentsStrip({ products }) {
                     </div>
                   </Link>
                 ) : (
-                  <span className="text-xs text-white/50">Product</span>
+                  <span className="text-xs bc-nostr-muted">Product</span>
                 )}
               </div>
             </div>
           );
         })}
       </div>
+      </ScrollReveal>
     </section>
   );
 }

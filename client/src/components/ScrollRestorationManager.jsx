@@ -422,16 +422,59 @@ export default function ScrollRestorationManager() {
           // Fall back to the literal fragment; it may still be a valid DOM id.
         }
 
-        window.requestAnimationFrame(() => {
-          if (activeLocationRef.current.key !== location.key) return;
-          document.getElementById(id)?.scrollIntoView();
-          lastScrollPositionRef.current = {
-            key: location.key,
-            pathname: location.pathname,
-            scrollX: window.scrollX || 0,
-            scrollY: window.scrollY || 0
-          };
-        });
+        let frame = 0;
+        let timer = 0;
+        let observer = null;
+        let cancelled = false;
+
+        const scrollToAnchor = () => {
+          if (cancelled ||
+              activeLocationRef.current.key !== location.key) return;
+
+          const target = document.getElementById(id);
+          if (!target) return;
+
+          observer?.disconnect();
+          window.clearTimeout(timer);
+
+          frame = window.requestAnimationFrame(() => {
+            if (cancelled ||
+                activeLocationRef.current.key !== location.key) return;
+
+            target.scrollIntoView({
+              block: "start",
+              behavior: "instant"
+            });
+
+            lastScrollPositionRef.current = {
+              key: location.key,
+              pathname: location.pathname,
+              scrollX: window.scrollX || 0,
+              scrollY: window.scrollY || 0
+            };
+          });
+        };
+
+        if ("MutationObserver" in window) {
+          observer = new MutationObserver(scrollToAnchor);
+          observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+          });
+        }
+
+        timer = window.setTimeout(() => {
+          observer?.disconnect();
+        }, 5000);
+
+        scrollToAnchor();
+
+        return () => {
+          cancelled = true;
+          observer?.disconnect();
+          window.clearTimeout(timer);
+          window.cancelAnimationFrame(frame);
+        };
       } else {
         window.scrollTo(0, 0);
         lastScrollPositionRef.current = {

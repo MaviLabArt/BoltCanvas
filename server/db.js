@@ -1,4 +1,8 @@
 import Database from "better-sqlite3";
+import {
+  parseNip05Identities,
+  validateNip05Identities
+} from "./nip05-identities.js";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
@@ -291,6 +295,9 @@ if (!sGet.get("commissionCtaHref")) sSet.run("commissionCtaHref", "/about");
 // ── NEW: Nostr / Lightning address settings (editable in admin) ──
 if (!sGet.get("nostrNpub")) sSet.run("nostrNpub", "");
 if (!sGet.get("nostrNip05")) sSet.run("nostrNip05", "");
+if (!sGet.get("nostrAdditionalNip05Identities")) {
+  sSet.run("nostrAdditionalNip05Identities", "[]");
+}
 if (!sGet.get("nostrRelays")) sSet.run("nostrRelays", JSON.stringify(["wss://relay.damus.io","wss://nos.lol"]));
 if (!sGet.get("lightningAddress")) sSet.run("lightningAddress", "");
 if (!sGet.get("nostrCommentsEnabled")) sSet.run("nostrCommentsEnabled", "true");
@@ -1110,7 +1117,7 @@ export const Products = {
     return this.all({ includeImages: true });
   },
 
-  allPublic() {
+  allPublic({ includeImageRecords = false } = {}) {
     const rows = db
       .prepare(`
         SELECT * FROM products
@@ -1127,8 +1134,10 @@ export const Products = {
         ? `?v=${encodeURIComponent(`${n.imageVersion}-${safeIdx}`)}`
         : "";
       let ext = "jpg";
+      let imageRecord = null;
       if (count) {
         const rec = ProductImages.getRecord(n.id, safeIdx);
+        if (includeImageRecords) imageRecord = rec;
         if (rec?.data) {
           const mime = extractMimeFromDataUrl(rec.data);
           ext = extFromMime(mime, "jpg");
@@ -1162,6 +1171,7 @@ export const Products = {
         hidden: n.hidden,
         createdAt: n.createdAt,
         mainImageIndex: safeIdx,
+        ...(includeImageRecords ? { imageRecord } : {}),
         mainImageThumbUrl: thumbUrl || null,
         mainImageUrl: mainUrl || null,
         imageCount: count,
@@ -1900,16 +1910,68 @@ export const Settings = {
       logo: map.logo || "",
       logoDark: map.logoDark || "",
       logoLight: map.logoLight || "",
+      logoWidthDesktop: Math.max(120, Math.min(300, Number(map.logoWidthDesktop) || 220)),
+      logoWidthMobile: Math.max(80, Math.min(220, Number(map.logoWidthMobile) || 160)),
       favicon: map.favicon || "",
       productsHeading: map.productsHeading || "Featured Products",
       featuredProductId: map.featuredProductId || "",
+      featuredProductId2: map.featuredProductId2 || "",
       heroLine: map.heroLine === undefined
         ? "Quality pieces made for you and shipped with care."
         : map.heroLine,
+      heroEyebrow: map.heroEyebrow || "",
+      heroEyebrowIt: map.heroEyebrowIt || "",
+      heroTitleLine: map.heroTitleLine || "",
+      heroTitleLineIt: map.heroTitleLineIt || "",
+      heroTitleAccent: map.heroTitleAccent || "",
+      heroTitleAccentIt: map.heroTitleAccentIt || "",
+      heroDescription: map.heroDescription || "",
+      heroDescriptionIt: map.heroDescriptionIt || "",
+      heroPrimaryCtaLabel: map.heroPrimaryCtaLabel || "",
+      heroPrimaryCtaLabelIt: map.heroPrimaryCtaLabelIt || "",
+      heroPrimaryCtaHref: map.heroPrimaryCtaHref || "",
+      heroSecondaryCtaLabel: map.heroSecondaryCtaLabel || "",
+      heroSecondaryCtaLabelIt: map.heroSecondaryCtaLabelIt || "",
+      heroSecondaryCtaHref: map.heroSecondaryCtaHref || "",
+      manifestoQuote: map.manifestoQuote || "",
+      manifestoQuoteIt: map.manifestoQuoteIt || "",
+      manifestoEnabled: map.manifestoEnabled !== "false",
+      manifestoSignature: map.manifestoSignature ?? "ISOLABELLART",
+      manifestoSignatureIt: map.manifestoSignatureIt ?? "ISOLABELLART",
+      shippingEyebrow: map.shippingEyebrow ?? "From my studio to your home",
+      shippingEyebrowIt: map.shippingEyebrowIt ?? "Dal mio studio a casa tua",
+      shippingTitleIt: map.shippingTitleIt ?? "Come funziona la spedizione",
+      purchaseArtworkLabel: map.purchaseArtworkLabel?.trim() || "Purchase artwork",
+      purchaseArtworkLabelIt: map.purchaseArtworkLabelIt?.trim() || "Acquista l'opera",
+      shippingStepTitle1: map.shippingStepTitle1 ?? "Worldwide shipping",
+      shippingStepTitle1It: map.shippingStepTitle1It ?? "Spedizioni in tutto il mondo",
+      shippingStepTitle2: map.shippingStepTitle2 ?? "Packed with care",
+      shippingStepTitle2It: map.shippingStepTitle2It ?? "Imballato con cura",
+      shippingStepTitle3: map.shippingStepTitle3 ?? "Soon in your hands",
+      shippingStepTitle3It: map.shippingStepTitle3It ?? "Presto tra le tue mani",
+      shippingBullet1It: map.shippingBullet1It ?? "Ovunque tu sia, il tuo dipinto inizia il suo viaggio dal mio studio in Italia.",
+      shippingBullet2It: map.shippingBullet2It ?? "Ogni opera viene imballata con attenzione e spedita con tracciabilità, pronta a raggiungere la sua nuova casa.",
+      shippingBullet3It: map.shippingBullet3It ?? "Consegna generalmente entro 3 giorni lavorativi in Italia e 7–10 giorni lavorativi nel resto del mondo.",
+      brandCaption: map.brandCaption || "",
+      brandCaptionIt: map.brandCaptionIt || "",
+
       radiusScale: map.radiusScale || "3xl",
       displayFont: map.displayFont || "space-grotesk",
       bodyFont: map.bodyFont || "inter",
+      heroPhotoCaption: map.heroPhotoCaption ?? "In the atelier · Genoa",
+      heroPhotoCaptionIt: map.heroPhotoCaptionIt ?? "Nell’atelier · Genova",
+      heroPhotoSignature: map.heroPhotoSignature ?? "ISOLABELLART",
+      heroPhotoSignatureIt: map.heroPhotoSignatureIt ?? "ISOLABELLART",
       aboutTitle: map.aboutTitle || "About Us",
+      aboutTitleIt: map.aboutTitleIt ?? "Qualcosa di me...",
+      aboutEyebrow: map.aboutEyebrow ?? "Behind the work",
+      aboutEyebrowIt: map.aboutEyebrowIt ?? "Dietro le opere",
+      aboutIntro: map.aboutIntro ?? "A personal space for the story, practice and point of view behind IsolabellArt.",
+      aboutIntroIt: map.aboutIntroIt ?? "Uno spazio personale per raccontare la storia, la ricerca e lo sguardo dietro IsolabellArt.",
+      aboutNoteHeading: map.aboutNoteHeading ?? "A note from the studio",
+      aboutNoteHeadingIt: map.aboutNoteHeadingIt ?? "Una nota dallo studio",
+      aboutBodyIt: map.aboutBodyIt ?? "",
+      contactNoteIt: map.contactNoteIt ?? "Dipinti a olio originali",
       aboutBody: map.aboutBody === undefined
         ? "Use this space to introduce who you are, what you create, and how you work. Update it with your story and what customers can expect."
         : map.aboutBody,
@@ -1927,6 +1989,14 @@ export const Settings = {
       shippingContinentPrices: safeParseJSON(map.shippingContinentPrices, { EU:0, AS:0, NA:0, SA:0, OC:0, AF:0, ME:0 }),
       shippingOverrides: safeParseJSON(map.shippingOverrides, []),
       commissionTitle: map.commissionTitle || "Commissions & Contact",
+      commissionTitleIt: map.commissionTitleIt ?? "Commissioni e contatti",
+      commissionEyebrow: map.commissionEyebrow ?? "A conversation begins here",
+      commissionEyebrowIt: map.commissionEyebrowIt ?? "Qui inizia una conversazione",
+      commissionIntro: map.commissionIntro ?? "A direct, personal way to ask about a work or a possible commission.",
+      commissionIntroIt: map.commissionIntroIt ?? "Un modo diretto e personale per chiedere informazioni su un’opera o una possibile commissione.",
+      commissionBodyIt: map.commissionBodyIt ?? "",
+      commissionFormButton: map.commissionFormButton ?? "Send your request",
+      commissionFormButtonIt: map.commissionFormButtonIt ?? "Invia la tua richiesta",
       commissionBody: map.commissionBody === undefined
         ? "Open to custom requests - share your idea and I will reply with options."
         : map.commissionBody,
@@ -1938,6 +2008,9 @@ export const Settings = {
       // NEW:
       nostrNpub: map.nostrNpub || "",
       nostrNip05: map.nostrNip05 || "",
+    nostrAdditionalNip05Identities: parseNip05Identities(
+      map.nostrAdditionalNip05Identities
+    ),
       nostrRelays: safeParseJSON(map.nostrRelays, ["wss://relay.damus.io","wss://nos.lol"]),
       lightningAddress: map.lightningAddress || "",
       // NEW: theme
@@ -1952,6 +2025,7 @@ export const Settings = {
         border: "rgba(255, 255, 255, 0.08)"
       }),
       nostrDefaultHashtags: map.nostrDefaultHashtags || DEFAULT_TEASER_HASHTAGS,
+      homepageThoughtsEnabled: map.homepageThoughtsEnabled === "true",
       nostrCommentsEnabled,
       nostrBlockedPubkeys: safeParseJSON(map.nostrBlockedPubkeys, []),
       nostrBlockedHashtags: safeParseJSON(map.nostrBlockedHashtags, []),
@@ -1986,14 +2060,66 @@ export const Settings = {
       logo: full.logo,
       logoDark: full.logoDark,
       logoLight: full.logoLight,
+      logoWidthDesktop: full.logoWidthDesktop,
+      logoWidthMobile: full.logoWidthMobile,
       favicon: full.favicon,
       productsHeading: full.productsHeading,
       featuredProductId: full.featuredProductId,
+      featuredProductId2: full.featuredProductId2,
       heroLine: full.heroLine,
+      heroEyebrow: full.heroEyebrow,
+      heroEyebrowIt: full.heroEyebrowIt,
+      heroTitleLine: full.heroTitleLine,
+      heroTitleLineIt: full.heroTitleLineIt,
+      heroTitleAccent: full.heroTitleAccent,
+      heroTitleAccentIt: full.heroTitleAccentIt,
+      heroDescription: full.heroDescription,
+      heroDescriptionIt: full.heroDescriptionIt,
+      heroPrimaryCtaLabel: full.heroPrimaryCtaLabel,
+      heroPrimaryCtaLabelIt: full.heroPrimaryCtaLabelIt,
+      heroPrimaryCtaHref: full.heroPrimaryCtaHref,
+      heroSecondaryCtaLabel: full.heroSecondaryCtaLabel,
+      heroSecondaryCtaLabelIt: full.heroSecondaryCtaLabelIt,
+      heroSecondaryCtaHref: full.heroSecondaryCtaHref,
+      manifestoQuote: full.manifestoQuote,
+      manifestoQuoteIt: full.manifestoQuoteIt,
+      manifestoEnabled: full.manifestoEnabled,
+      manifestoSignature: full.manifestoSignature,
+      manifestoSignatureIt: full.manifestoSignatureIt,
+      shippingEyebrow: full.shippingEyebrow,
+      shippingEyebrowIt: full.shippingEyebrowIt,
+      shippingTitleIt: full.shippingTitleIt,
+      purchaseArtworkLabel: full.purchaseArtworkLabel,
+      purchaseArtworkLabelIt: full.purchaseArtworkLabelIt,
+      shippingStepTitle1: full.shippingStepTitle1,
+      shippingStepTitle1It: full.shippingStepTitle1It,
+      shippingStepTitle2: full.shippingStepTitle2,
+      shippingStepTitle2It: full.shippingStepTitle2It,
+      shippingStepTitle3: full.shippingStepTitle3,
+      shippingStepTitle3It: full.shippingStepTitle3It,
+      shippingBullet1It: full.shippingBullet1It,
+      shippingBullet2It: full.shippingBullet2It,
+      shippingBullet3It: full.shippingBullet3It,
+      brandCaption: full.brandCaption,
+      brandCaptionIt: full.brandCaptionIt,
+
       radiusScale: full.radiusScale,
       displayFont: full.displayFont,
       bodyFont: full.bodyFont,
+      heroPhotoCaption: full.heroPhotoCaption,
+      heroPhotoCaptionIt: full.heroPhotoCaptionIt,
+      heroPhotoSignature: full.heroPhotoSignature,
+      heroPhotoSignatureIt: full.heroPhotoSignatureIt,
       aboutTitle: full.aboutTitle,
+      aboutTitleIt: full.aboutTitleIt,
+      aboutEyebrow: full.aboutEyebrow,
+      aboutEyebrowIt: full.aboutEyebrowIt,
+      aboutIntro: full.aboutIntro,
+      aboutIntroIt: full.aboutIntroIt,
+      aboutNoteHeading: full.aboutNoteHeading,
+      aboutNoteHeadingIt: full.aboutNoteHeadingIt,
+      aboutBodyIt: full.aboutBodyIt,
+      contactNoteIt: full.contactNoteIt,
       aboutBody: full.aboutBody,
       aboutImage: full.aboutImage,
       heroCtaLabel: full.heroCtaLabel,
@@ -2009,6 +2135,14 @@ export const Settings = {
       shippingContinentPrices: full.shippingContinentPrices,
       shippingOverrides: full.shippingOverrides,
       commissionTitle: full.commissionTitle,
+      commissionTitleIt: full.commissionTitleIt,
+      commissionEyebrow: full.commissionEyebrow,
+      commissionEyebrowIt: full.commissionEyebrowIt,
+      commissionIntro: full.commissionIntro,
+      commissionIntroIt: full.commissionIntroIt,
+      commissionBodyIt: full.commissionBodyIt,
+      commissionFormButton: full.commissionFormButton,
+      commissionFormButtonIt: full.commissionFormButtonIt,
       commissionBody: full.commissionBody,
       commissionCtaLabel: full.commissionCtaLabel,
       commissionCtaHref: full.commissionCtaHref,
@@ -2023,25 +2157,29 @@ export const Settings = {
       nostrDefaultHashtags: full.nostrDefaultHashtags,
       nostrBlockedPubkeys: full.nostrBlockedPubkeys,
       nostrBlockedHashtags: full.nostrBlockedHashtags,
+      homepageThoughtsEnabled: full.homepageThoughtsEnabled,
       nostrCommentsEnabled
     };
   },
   setAll({
-    storeName, contactNote, logo, logoDark, logoLight, favicon, productsHeading, featuredProductId, heroLine, radiusScale,
+    storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
+    heroEyebrow, heroEyebrowIt, heroTitleLine, heroTitleLineIt, heroTitleAccent, heroTitleAccentIt, heroDescription, heroDescriptionIt, heroPrimaryCtaLabel, heroPrimaryCtaLabelIt, heroPrimaryCtaHref, heroSecondaryCtaLabel, heroSecondaryCtaLabelIt, heroSecondaryCtaHref, manifestoQuote, manifestoQuoteIt, brandCaption, brandCaptionIt, radiusScale,
     displayFont, bodyFont,
-    aboutTitle, aboutBody, aboutImage, heroCtaLabel, heroCtaHref,
+    aboutTitle, aboutBody, aboutImage, aboutTitleIt, aboutEyebrow, aboutEyebrowIt, aboutIntro, aboutIntroIt, aboutNoteHeading, aboutNoteHeadingIt, aboutBodyIt, contactNoteIt, heroPhotoCaption, heroPhotoCaptionIt, heroPhotoSignature, heroPhotoSignatureIt, heroCtaLabel, heroCtaHref,
     shippingTitle, shippingBullet1, shippingBullet2, shippingBullet3,
+    manifestoEnabled, manifestoSignature, manifestoSignatureIt, shippingEyebrow, shippingEyebrowIt, shippingTitleIt, purchaseArtworkLabel, purchaseArtworkLabelIt, shippingStepTitle1, shippingStepTitle1It, shippingStepTitle2, shippingStepTitle2It, shippingStepTitle3, shippingStepTitle3It, shippingBullet1It, shippingBullet2It, shippingBullet3It,
     shippingZones, shippingMode, shippingDomesticCountry, shippingDomesticPriceSats, shippingContinentPrices, shippingOverrides,
-    commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref,
+    commissionTitle, commissionBody, commissionCtaLabel, commissionCtaHref, commissionTitleIt, commissionEyebrow, commissionEyebrowIt, commissionIntro, commissionIntroIt, commissionBodyIt, commissionFormButton, commissionFormButtonIt,
     // NEW: Embedded Code
     embedCode,
     nostrTestimonials,
     // NEW:
-    nostrNpub, nostrNip05, nostrRelays, lightningAddress,
+    nostrNpub, nostrNip05, nostrAdditionalNip05Identities, nostrRelays, lightningAddress,
     // NEW: theme
     themeChoice,
     themeTokens,
     nostrDefaultHashtags,
+    homepageThoughtsEnabled,
     nostrCommentsEnabled,
     nostrBlockedPubkeys,
     nostrBlockedHashtags,
@@ -2052,19 +2190,97 @@ export const Settings = {
     // ✨ Signature (admin)
     smtpSignature
   }) {
+    let validatedNip05Identities;
+
+    if (
+      nostrAdditionalNip05Identities !== undefined ||
+      nostrNip05 !== undefined ||
+      nostrNpub !== undefined
+    ) {
+      const current = Settings.getAll();
+
+      validatedNip05Identities = validateNip05Identities(
+        nostrAdditionalNip05Identities !== undefined
+          ? nostrAdditionalNip05Identities
+          : current.nostrAdditionalNip05Identities,
+        nostrNip05 !== undefined ? nostrNip05 : current.nostrNip05,
+        nostrNpub !== undefined ? nostrNpub : current.nostrNpub
+      );
+    }
+
     if (storeName !== undefined) sSet.run("storeName", storeName || "");
     if (contactNote !== undefined) sSet.run("contactNote", contactNote || "");
     if (logo !== undefined) sSet.run("logo", logo || "");
     if (logoDark !== undefined) sSet.run("logoDark", logoDark || "");
     if (logoLight !== undefined) sSet.run("logoLight", logoLight || "");
+    if (logoWidthDesktop !== undefined) {
+      sSet.run("logoWidthDesktop", String(Math.max(120, Math.min(300, Math.round(Number(logoWidthDesktop) || 220)))));
+    }
+    if (logoWidthMobile !== undefined) {
+      sSet.run("logoWidthMobile", String(Math.max(80, Math.min(220, Math.round(Number(logoWidthMobile) || 160)))));
+    }
     if (favicon !== undefined) sSet.run("favicon", favicon || "");
     if (productsHeading !== undefined) sSet.run("productsHeading", productsHeading || "");
     if (featuredProductId !== undefined) sSet.run("featuredProductId", String(featuredProductId || ""));
+    if (typeof featuredProductId2 === "string") sSet.run("featuredProductId2", featuredProductId2.trim());
     if (heroLine !== undefined) sSet.run("heroLine", heroLine || "");
+    if (heroEyebrow !== undefined) sSet.run("heroEyebrow", heroEyebrow || "");
+    if (heroEyebrowIt !== undefined) sSet.run("heroEyebrowIt", heroEyebrowIt || "");
+    if (heroTitleLine !== undefined) sSet.run("heroTitleLine", heroTitleLine || "");
+    if (heroTitleLineIt !== undefined) sSet.run("heroTitleLineIt", heroTitleLineIt || "");
+    if (heroTitleAccent !== undefined) sSet.run("heroTitleAccent", heroTitleAccent || "");
+    if (heroTitleAccentIt !== undefined) sSet.run("heroTitleAccentIt", heroTitleAccentIt || "");
+    if (heroDescription !== undefined) sSet.run("heroDescription", heroDescription || "");
+    if (heroDescriptionIt !== undefined) sSet.run("heroDescriptionIt", heroDescriptionIt || "");
+    if (heroPrimaryCtaLabel !== undefined) sSet.run("heroPrimaryCtaLabel", heroPrimaryCtaLabel || "");
+    if (heroPrimaryCtaLabelIt !== undefined) sSet.run("heroPrimaryCtaLabelIt", heroPrimaryCtaLabelIt || "");
+    if (heroPrimaryCtaHref !== undefined) sSet.run("heroPrimaryCtaHref", heroPrimaryCtaHref || "");
+    if (heroSecondaryCtaLabel !== undefined) sSet.run("heroSecondaryCtaLabel", heroSecondaryCtaLabel || "");
+    if (heroSecondaryCtaLabelIt !== undefined) sSet.run("heroSecondaryCtaLabelIt", heroSecondaryCtaLabelIt || "");
+    if (heroSecondaryCtaHref !== undefined) sSet.run("heroSecondaryCtaHref", heroSecondaryCtaHref || "");
+    if (manifestoQuote !== undefined) sSet.run("manifestoQuote", manifestoQuote || "");
+    if (manifestoQuoteIt !== undefined) sSet.run("manifestoQuoteIt", manifestoQuoteIt || "");
+    if (manifestoEnabled !== undefined) sSet.run("manifestoEnabled", manifestoEnabled === false || manifestoEnabled === "false" ? "false" : "true");
+    if (manifestoSignature !== undefined) sSet.run("manifestoSignature", String(manifestoSignature ?? "").trim());
+    if (manifestoSignatureIt !== undefined) sSet.run("manifestoSignatureIt", String(manifestoSignatureIt ?? "").trim());
+    if (shippingEyebrow !== undefined) sSet.run("shippingEyebrow", String(shippingEyebrow ?? "").trim());
+    if (shippingEyebrowIt !== undefined) sSet.run("shippingEyebrowIt", String(shippingEyebrowIt ?? "").trim());
+    if (shippingTitleIt !== undefined) sSet.run("shippingTitleIt", String(shippingTitleIt ?? "").trim());
+    if (purchaseArtworkLabel !== undefined) {
+      sSet.run("purchaseArtworkLabel", typeof purchaseArtworkLabel === "string" ? purchaseArtworkLabel.trim().slice(0, 60) : "");
+    }
+    if (purchaseArtworkLabelIt !== undefined) {
+      sSet.run("purchaseArtworkLabelIt", typeof purchaseArtworkLabelIt === "string" ? purchaseArtworkLabelIt.trim().slice(0, 60) : "");
+    }
+    if (shippingStepTitle1 !== undefined) sSet.run("shippingStepTitle1", String(shippingStepTitle1 ?? "").trim());
+    if (shippingStepTitle1It !== undefined) sSet.run("shippingStepTitle1It", String(shippingStepTitle1It ?? "").trim());
+    if (shippingStepTitle2 !== undefined) sSet.run("shippingStepTitle2", String(shippingStepTitle2 ?? "").trim());
+    if (shippingStepTitle2It !== undefined) sSet.run("shippingStepTitle2It", String(shippingStepTitle2It ?? "").trim());
+    if (shippingStepTitle3 !== undefined) sSet.run("shippingStepTitle3", String(shippingStepTitle3 ?? "").trim());
+    if (shippingStepTitle3It !== undefined) sSet.run("shippingStepTitle3It", String(shippingStepTitle3It ?? "").trim());
+    if (shippingBullet1It !== undefined) sSet.run("shippingBullet1It", String(shippingBullet1It ?? "").trim());
+    if (shippingBullet2It !== undefined) sSet.run("shippingBullet2It", String(shippingBullet2It ?? "").trim());
+    if (shippingBullet3It !== undefined) sSet.run("shippingBullet3It", String(shippingBullet3It ?? "").trim());
+    if (brandCaption !== undefined) sSet.run("brandCaption", brandCaption || "");
+    if (brandCaptionIt !== undefined) sSet.run("brandCaptionIt", brandCaptionIt || "");
+
     if (radiusScale !== undefined) sSet.run("radiusScale", radiusScale || "3xl");
     if (displayFont !== undefined) sSet.run("displayFont", displayFont || "space-grotesk");
     if (bodyFont !== undefined) sSet.run("bodyFont", bodyFont || "inter");
+    if (typeof heroPhotoCaption === "string") sSet.run("heroPhotoCaption", heroPhotoCaption.trim().slice(0, 100));
+    if (typeof heroPhotoCaptionIt === "string") sSet.run("heroPhotoCaptionIt", heroPhotoCaptionIt.trim().slice(0, 100));
+    if (typeof heroPhotoSignature === "string") sSet.run("heroPhotoSignature", heroPhotoSignature.trim().slice(0, 100));
+    if (typeof heroPhotoSignatureIt === "string") sSet.run("heroPhotoSignatureIt", heroPhotoSignatureIt.trim().slice(0, 100));
     if (aboutTitle !== undefined) sSet.run("aboutTitle", aboutTitle || "");
+    if (typeof aboutTitleIt === "string") sSet.run("aboutTitleIt", aboutTitleIt.trim().slice(0, 1000));
+    if (typeof aboutEyebrow === "string") sSet.run("aboutEyebrow", aboutEyebrow.trim().slice(0, 1000));
+    if (typeof aboutEyebrowIt === "string") sSet.run("aboutEyebrowIt", aboutEyebrowIt.trim().slice(0, 1000));
+    if (typeof aboutIntro === "string") sSet.run("aboutIntro", aboutIntro.trim().slice(0, 1000));
+    if (typeof aboutIntroIt === "string") sSet.run("aboutIntroIt", aboutIntroIt.trim().slice(0, 1000));
+    if (typeof aboutNoteHeading === "string") sSet.run("aboutNoteHeading", aboutNoteHeading.trim().slice(0, 1000));
+    if (typeof aboutNoteHeadingIt === "string") sSet.run("aboutNoteHeadingIt", aboutNoteHeadingIt.trim().slice(0, 1000));
+    if (typeof aboutBodyIt === "string") sSet.run("aboutBodyIt", aboutBodyIt.trim().slice(0, 30000));
+    if (typeof contactNoteIt === "string") sSet.run("contactNoteIt", contactNoteIt.trim().slice(0, 1000));
     if (aboutBody !== undefined) sSet.run("aboutBody", aboutBody || "");
     if (aboutImage !== undefined) sSet.run("aboutImage", aboutImage || "");
     if (heroCtaLabel !== undefined) sSet.run("heroCtaLabel", heroCtaLabel || "");
@@ -2094,6 +2310,14 @@ export const Settings = {
       sSet.run("shippingOverrides", val);
     }
     if (commissionTitle !== undefined) sSet.run("commissionTitle", commissionTitle || "");
+    if (typeof commissionTitleIt === "string") sSet.run("commissionTitleIt", commissionTitleIt.trim().slice(0, 1000));
+    if (typeof commissionEyebrow === "string") sSet.run("commissionEyebrow", commissionEyebrow.trim().slice(0, 1000));
+    if (typeof commissionEyebrowIt === "string") sSet.run("commissionEyebrowIt", commissionEyebrowIt.trim().slice(0, 1000));
+    if (typeof commissionIntro === "string") sSet.run("commissionIntro", commissionIntro.trim().slice(0, 1000));
+    if (typeof commissionIntroIt === "string") sSet.run("commissionIntroIt", commissionIntroIt.trim().slice(0, 1000));
+    if (typeof commissionBodyIt === "string") sSet.run("commissionBodyIt", commissionBodyIt.trim().slice(0, 30000));
+    if (typeof commissionFormButton === "string") sSet.run("commissionFormButton", commissionFormButton.trim().slice(0, 1000));
+    if (typeof commissionFormButtonIt === "string") sSet.run("commissionFormButtonIt", commissionFormButtonIt.trim().slice(0, 1000));
     if (commissionBody !== undefined) sSet.run("commissionBody", commissionBody || "");
     if (commissionCtaLabel !== undefined) sSet.run("commissionCtaLabel", commissionCtaLabel || "");
     if (commissionCtaHref !== undefined) sSet.run("commissionCtaHref", commissionCtaHref || "/about");
@@ -2105,6 +2329,13 @@ export const Settings = {
     // NEW:
     if (nostrNpub !== undefined) sSet.run("nostrNpub", nostrNpub || "");
     if (nostrNip05 !== undefined) sSet.run("nostrNip05", nostrNip05 || "");
+
+    if (validatedNip05Identities !== undefined) {
+      sSet.run(
+        "nostrAdditionalNip05Identities",
+        JSON.stringify(validatedNip05Identities)
+      );
+    }
     if (nostrRelays !== undefined) {
       const val = Array.isArray(nostrRelays) ? JSON.stringify(nostrRelays) : String(nostrRelays || "");
       sSet.run("nostrRelays", val);
@@ -2116,6 +2347,10 @@ export const Settings = {
     if (nostrBlockedHashtags !== undefined) {
       const val = Array.isArray(nostrBlockedHashtags) ? JSON.stringify(nostrBlockedHashtags) : String(nostrBlockedHashtags || "");
       sSet.run("nostrBlockedHashtags", val);
+    }
+    if (homepageThoughtsEnabled !== undefined) {
+      sSet.run("homepageThoughtsEnabled",
+        homepageThoughtsEnabled === true ? "true" : "false");
     }
     if (nostrCommentsEnabled !== undefined) {
       const val = !!nostrCommentsEnabled;

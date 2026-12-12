@@ -12,19 +12,37 @@ function escapeHtml(str = "") {
 
 function sanitizeUrl(raw = "") {
   const url = String(raw || "").trim();
-  if (!url) return "";
 
-  const lower = url.toLowerCase();
-  if (
-    lower.startsWith("javascript:") ||
-    lower.startsWith("data:") ||
-    lower.startsWith("vbscript:") ||
-    lower.startsWith("file:")
-  ) {
+  if (!url || /[\u0000-\u001f\u007f\\]/.test(url)) {
     return "";
   }
 
-  if (lower.startsWith("//")) return "";
+  if (url.startsWith("//")) return "";
+
+  const scheme = url.match(/^([a-z][a-z0-9+.-]*):/i);
+
+  if (scheme) {
+    const protocol = scheme[1].toLowerCase();
+
+    if (!["http", "https", "mailto"].includes(protocol)) {
+      return "";
+    }
+
+    try {
+      const parsed = new URL(url);
+
+      if (parsed.protocol !== protocol + ":") return "";
+
+      if (protocol !== "mailto" &&
+          (!parsed.hostname || parsed.username || parsed.password)) {
+        return "";
+      }
+    } catch {
+      return "";
+    }
+  } else if (/^[^/?#]*:/.test(url)) {
+    return "";
+  }
 
   return escapeHtml(url);
 }
@@ -100,6 +118,11 @@ export function renderMarkdown(src = "") {
 
   for (const block of blocks) {
     if (!block.trim()) continue;
+
+    if (/^\s*---+\s*$/.test(block)) {
+      output.push("<hr />");
+      continue;
+    }
 
     // Headings (#, ##, ###)
     const headingMatch = block.match(/^(#{1,3})\s+(.*)$/);

@@ -65,7 +65,7 @@ export function useNostr() {
   return ctx;
 }
 
-export function NostrProvider({ children }) {
+function NostrProviderLive({ children }) {
   const [state, setState] = useState(DEFAULT_STATE);
   const [accounts, setAccounts] = useState(() => readJSON(STORAGE_KEYS.accounts, []));
   const [accountSecrets, setAccountSecrets] = useState(() => readJSON(STORAGE_KEYS.secrets, {}));
@@ -411,6 +411,40 @@ export function NostrProvider({ children }) {
       <LoginDialog open={loginDialogOpen} onClose={closeLogin} />
     </NostrContext.Provider>
   );
+}
+
+
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_NOSTR_VALUE = {
+  ...DEFAULT_STATE,
+  accounts: [],
+  accountSecrets: {},
+  loginDialogOpen: false,
+  signer: null,
+  isBindingSession: false,
+  hasSigner: false,
+  shortKey: "",
+  openLogin: () => {},
+  startLogin: () => {},
+  closeLogin: () => {},
+  nip07Login: async () => null,
+  nsecLogin: async () => null,
+  ncryptsecLogin: async () => null,
+  bunkerLogin: async () => null,
+  nostrConnectionLogin: async () => null,
+  npubLogin: async () => null,
+  logout: async () => {},
+  removeAccount: () => {},
+  switchAccount: async () => {},
+  signEvent: async () => null,
+  getPublicKey: async () => null
+};
+
+export function NostrProvider({ children }) {
+  if (PREVIEW_MODE) {
+    return <NostrContext.Provider value={PREVIEW_NOSTR_VALUE}>{children}</NostrContext.Provider>;
+  }
+  return <NostrProviderLive>{children}</NostrProviderLive>;
 }
 
 function upsertAccount(list, account) {

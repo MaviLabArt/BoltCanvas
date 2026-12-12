@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useCart } from "../store/cart.jsx";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { useSettings } from "../store/settings.jsx";
 import { COUNTRIES } from "../constants/countries.js";
 import { formatSats } from "../utils/format.js";
@@ -12,9 +13,12 @@ import { decode as decodeBolt11 } from "light-bolt11-decoder";
 import { loadNip19 } from "../utils/loadNip19.js";
 import { computeShippingQuote } from "../utils/shipping.js";
 
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+
 const ACTIVE_PAYMENT_KEY = "lightning-shop-active-payment";
 
 function saveActivePayment(inv) {
+  if (PREVIEW_MODE) return;
   try {
     if (!inv) return;
     localStorage.setItem(ACTIVE_PAYMENT_KEY, JSON.stringify({ ...inv, savedAt: Date.now() }));
@@ -22,12 +26,15 @@ function saveActivePayment(inv) {
 }
 
 function clearActivePayment() {
+  if (PREVIEW_MODE) return;
   try {
     localStorage.removeItem(ACTIVE_PAYMENT_KEY);
   } catch {}
 }
 
 export default function Checkout() {
+  const { language } = useStorefrontLanguage();
+  const tx = useCallback((en, it) => language === "it" ? it : en, [language]);
   const { items, clear, subtotal } = useCart();
   const { settings: remoteSettings } = useSettings();
   const [paymentConfig, setPaymentConfig] = useState({ onchainEnabled: true, onchainMinSats: 0 });
@@ -49,6 +56,7 @@ export default function Checkout() {
 
   // Prefill Nostr contact if the user is signed in (non-destructive)
   useEffect(() => {
+    if (PREVIEW_MODE) return;
     api
       .get("/nostr/me")
       .then(async (r) => {
@@ -70,6 +78,7 @@ export default function Checkout() {
   }, []);
 
   // {orderId,paymentHash,paymentRequest,satoshis,totalSats}
+  const [previewReceipt, setPreviewReceipt] = useState(null);
   const [inv, setInv] = useState(null);
   const [status, setStatus] = useState("");
   const [showPay, setShowPay] = useState(false);
@@ -78,6 +87,7 @@ export default function Checkout() {
   const provider = useMemo(() => String(paymentConfig?.provider || "").toLowerCase(), [paymentConfig]);
 
   useEffect(() => {
+    if (PREVIEW_MODE) return;
     let cancelled = false;
     api.get("/payments/config")
       .then((r) => {
@@ -89,6 +99,7 @@ export default function Checkout() {
 
   // Restore active payment if the user reloads mid-payment
   useEffect(() => {
+    if (PREVIEW_MODE) return;
     try {
       const raw = localStorage.getItem(ACTIVE_PAYMENT_KEY);
       if (!raw) return;
@@ -141,8 +152,8 @@ export default function Checkout() {
   const countryLabel = useMemo(() => {
     const code = String(form.country || "").toUpperCase();
     const match = COUNTRIES.find((c) => c.code === code);
-    return match ? match.name : (code || "Destination");
-  }, [form.country]);
+    return match ? match.name : (code || tx("Destination", "Destinazione"));
+  }, [form.country, tx]);
   const shipLabel = shippingQuote.zone?.name || countryLabel;
 
   // --- Guard to ensure PAID/EXPIRED are handled only once per invoice ---
@@ -192,10 +203,10 @@ export default function Checkout() {
     setShowPay(false);
     clearActivePayment();
     const msg = r === "FAILED"
-      ? "Payment failed. You can create a new payment request."
-      : "Invoice expired. You can safely create a new one.";
+      ? tx("Payment failed. You can create a new payment request.", "Pagamento non riuscito. Puoi creare una nuova richiesta.")
+      : tx("Invoice expired. You can safely create a new one.", "Fattura scaduta. Puoi crearne una nuova.");
     alert(msg);
-  }, []);
+  }, [tx]);
 
   // Navigate to /paid/:hash as soon as tab becomes visible again
   useEffect(() => {
@@ -212,7 +223,7 @@ export default function Checkout() {
 
   // Live updates via SSE (server proxies Blink GraphQL-WS) with polling fallback
   useEffect(() => {
-    if (!inv) return;
+    if (PREVIEW_MODE || !inv) return;
     const isOnchain = String(inv.paymentMethod || "").toLowerCase() === "onchain";
     const onchainId = inv?.onchainId || inv?.onchainSwapId || inv?.swapId || inv?.orderId;
     const paymentId = isOnchain ? onchainId : inv.paymentHash;
@@ -294,62 +305,96 @@ export default function Checkout() {
     };
   }, [inv?.paymentHash, inv?.swapId, inv?.onchainId, inv?.onchainSwapId, inv?.orderId, inv?.paymentMethod, clear, nav, handlePaid, handleExpired]);
 
-  if (items.length === 0 && !inv) {
+  if (PREVIEW_MODE && previewReceipt) {
     return (
-      <section className="pt-8">
-        <div className="mb-4">
+      <section className="checkout-layout bc-checkout-page">
+        <div className="checkout-form-panel bc-checkout-receipt" role="status">
+          <p>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</p>
+          <h1>{tx("Test payment completed", "Pagamento di prova completato")}</h1>
+          <p>{formatSats(previewReceipt.total)} sats</p>
+          <p>{previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
+          <p>{tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
           <button
             type="button"
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10 text-sm"
-            onClick={() => nav("/")}
-          >
-            <span aria-hidden="true">←</span>
-            <span>Home</span>
+            className="button-dark full-button"
+            onClick={() => nav("/paid/demo")}>
+            {tx("Track your test order", "Segui il tuo ordine di prova")}
           </button>
         </div>
-        <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">Your cart is empty.</div>
       </section>
     );
   }
 
-  function contactProvided() {
-    const { contactEmail, contactTelegram, contactNostr } = form;
-    return Boolean(
-      String(contactEmail || "").trim() ||
-        String(contactTelegram || "").trim() ||
-        String(contactNostr || "").trim()
+  if (items.length === 0 && !inv) {
+    return (
+      <section className="bc-checkout-empty">
+        <div className="mb-4">
+          <button
+            type="button"
+            className="back-link"
+            onClick={() => nav("/")}
+          >
+            <span aria-hidden="true">←</span>
+            <span>{tx("Home", "Home")}</span>
+          </button>
+        </div>
+        <div className="bc-checkout-empty-message">{tx("Your cart is empty.", "Il tuo carrello è vuoto.")}</div>
+      </section>
     );
   }
 
   async function submit() {
-    if (!String(form.address || "").trim()) {
-      alert("Please enter your street address.");
+    const required = [
+      ["name", "Name"],
+      ["surname", "Surname"],
+      ["address", "Address"],
+      ["city", "City"],
+      ["province", "Province / State"],
+      ["postalCode", "Postal code"],
+      ["country", "Country"],
+      ["contactPhone", "Phone number"],
+      ["contactEmail", "Email"]
+    ];
+
+    for (const [key, label] of required) {
+      if (typeof form[key] !== "string" || !form[key].trim()) {
+        const localizedLabel = ({
+    name: "Nome",
+    surname: "Cognome",
+    address: "Indirizzo",
+    city: "Città",
+    province: "Provincia / Stato",
+    postalCode: "CAP",
+    country: "Paese",
+    contactPhone: "Telefono",
+    contactEmail: "Email"
+  })[key] || label;
+  alert(tx(label + " is required.", "Campo obbligatorio: " + localizedLabel));
+        return;
+      }
+    }
+
+    if (!items.length) {
+      alert(tx("Your cart is empty.", "Il tuo carrello è vuoto."));
       return;
     }
-    if (!String(form.city || "").trim()) {
-      alert("Please enter your city.");
-      return;
-    }
-    if (!String(form.province || "").trim()) {
-      alert("Please enter your province or state.");
-      return;
-    }
-    if (!String(form.country || "").trim()) {
-      alert("Please select your country.");
-      return;
-    }
-    if (!String(form.contactPhone || "").trim()) {
-      alert("Phone number is required for the courier.");
-      return;
-    }
-    if (!contactProvided()) {
-      alert("Please provide at least one contact method: email, Telegram or Nostr.");
-      return;
-    }
+
     if (shippingUnavailable) {
-      alert("Shipping is not available for this destination. Please pick another country or contact us.");
+      alert(tx("Shipping is not available for this destination. Please pick another country or contact us.", "Spedizione non disponibile per questa destinazione. Scegli un altro paese o contattaci."));
       return;
     }
+
+    if (paymentMethod === "onchain" && !onchainAllowed) {
+      alert(tx("On-chain payment is not available.", "Il pagamento on-chain non è disponibile."));
+      return;
+    }
+
+    if (PREVIEW_MODE) {
+      setPreviewReceipt({ total, method: paymentMethod });
+      clear();
+      return;
+    }
+
     const payload = {
       items: items.map((it) => ({ productId: it.product.id, qty: Math.max(1, Number(it.qty) || 1) })),
       customer: {
@@ -367,69 +412,149 @@ export default function Checkout() {
       setStatus("PENDING");
       setShowPay(true);
     } catch (e) {
-      alert(e?.response?.data?.error || "Failed to create invoice");
+      alert(e?.response?.data?.error || tx("Failed to create invoice", "Impossibile creare la fattura"));
     }
   }
 
   return (
-    <section className="pt-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-      <div className="lg:col-span-2 mb-2">
+    <section className="checkout-layout bc-checkout-page">
+      <div className="bc-checkout-heading">
+        <h1>{tx("Checkout", "Cassa")}</h1>
+        {PREVIEW_MODE && (
+          <p role="note">
+            {tx("PREVIEW — Use fictional details only. No real payments or orders.", "ANTEPRIMA — Usa soltanto dati fittizi. Nessun pagamento o ordine reale.")}
+          </p>
+        )}
         <button
           type="button"
-          className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10 text-sm"
+          className="back-link"
           onClick={() => nav("/")}
         >
           <span aria-hidden="true">←</span>
-          <span>Home</span>
+          <span>{tx("Home", "Home")}</span>
         </button>
       </div>
-      {/* Shipping details */}
-      <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
-        <div className="text-lg font-semibold mb-4">Shipping Details</div>
+      {/* Checkout details */}
+      <div className="checkout-form-panel">
+          <div className="mt-6">
+          <div className="checkout-step">
+            <span>01</span>
+            <div>
+              <h2>{tx("Contact details", "Dati di contatto")}</h2>
+              <p>{tx("Where we can reach you about this artwork.", "Come possiamo contattarti per quest’opera.")}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="bc-checkout-label">
+  <span>{tx("Email", "Email")} <span aria-hidden="true">*</span></span>
+  <input
+              className="bc-checkout-field"
+              placeholder={tx("Email", "Email")}
+              required
+              aria-required="true"
+              value={form.contactEmail}
+              onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+              type="email"
+            />
+</label>
+            <label className="bc-checkout-label">
+  <span>{tx("Telegram", "Telegram")} <small>{tx("Optional", "Facoltativo")}</small></span>
+  <input
+              className="bc-checkout-field"
+              placeholder={tx("Telegram", "Telegram")}
+              value={form.contactTelegram}
+              onChange={(e) => setForm({ ...form, contactTelegram: e.target.value })}
+            />
+</label>
+            <label className="bc-checkout-label sm:col-span-2">
+  <span>{tx("Nostr npub", "Nostr npub")} <small>{tx("Optional", "Facoltativo")}</small></span>
+  <input
+              className="bc-checkout-field"
+              placeholder={tx("Nostr npub", "Nostr npub")}
+              value={form.contactNostr}
+              onChange={(e) => setForm({ ...form, contactNostr: e.target.value })}
+            />
+</label>
+          </div>
+
+          <div className="mt-2 text-xs bc-checkout-muted">
+            {tx("Email is required. Telegram and Nostr are optional.", "L’email è obbligatoria. Telegram e Nostr sono facoltativi.")}
+            {tx("Email and Nostr contacts automatically receive updates for every status change.", "Email e Nostr ricevono automaticamente gli aggiornamenti sullo stato dell’ordine.")}
+          </div>
+        </div>
+
+
+        <div className="checkout-step">
+            <span>02</span>
+            <div>
+              <h2>{tx("Shipping address", "Indirizzo di spedizione")}</h2>
+              <p>{tx("The artwork’s destination.", "La destinazione della tua opera.")}</p>
+            </div>
+          </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Name"
+          <label className="bc-checkout-label">
+  <span>{tx("Name", "Nome")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Name", "Nome")}
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Surname"
+</label>
+          <label className="bc-checkout-label">
+  <span>{tx("Surname", "Cognome")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Surname", "Cognome")}
             value={form.surname}
             onChange={(e) => setForm({ ...form, surname: e.target.value })}
           />
-          <input
-            className="sm:col-span-2 px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Address"
+</label>
+          <label className="bc-checkout-label sm:col-span-2">
+  <span>{tx("Address", "Indirizzo")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Address", "Indirizzo")}
             value={form.address}
             onChange={(e) => setForm({ ...form, address: e.target.value })}
           />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="City"
+</label>
+          <label className="bc-checkout-label">
+  <span>{tx("City", "Città")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("City", "Città")}
             value={form.city}
             onChange={(e) => setForm({ ...form, city: e.target.value })}
           />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Province / State"
+</label>
+          <label className="bc-checkout-label">
+  <span>{tx("Province / State", "Provincia / Stato")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Province / State", "Provincia / Stato")}
             value={form.province}
             onChange={(e) => setForm({ ...form, province: e.target.value })}
           />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Postal code"
+</label>
+          <label className="bc-checkout-label">
+  <span>{tx("Postal code", "CAP")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Postal code", "CAP")}
             value={form.postalCode}
             onChange={(e) => setForm({ ...form, postalCode: e.target.value })}
           />
-          <select
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+</label>
+          <label className="bc-checkout-label">
+  <span>{tx("Country", "Paese")} <span aria-hidden="true">*</span></span>
+  <select required
+            className="bc-checkout-field"
             value={form.country}
             onChange={(e) => setForm({ ...form, country: e.target.value })}
           >
             <option value="" disabled>
-              Country
+              {tx("Country", "Paese")}
             </option>
             {COUNTRIES.map((c) => (
               <option key={c.code} value={c.code}>
@@ -437,87 +562,80 @@ export default function Checkout() {
               </option>
             ))}
           </select>
-          <input
-            className="sm:col-span-2 px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Phone number (required for courier)"
+</label>
+          <label className="bc-checkout-label sm:col-span-2">
+  <span>{tx("Phone number", "Telefono")} <span aria-hidden="true">*</span></span>
+  <input required
+            className="bc-checkout-field"
+            placeholder={tx("Phone number", "Telefono")}
             value={form.contactPhone}
             onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
             type="tel"
           />
+</label>
         </div>
 
-        <div className="mt-2 text-xs text-white/60">
-          Couriers require a valid phone number to accept the parcel.
-        </div>
-
-        <div className="mt-6">
-          <div className="text-lg font-semibold mb-2">Contact (at least one)</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <input
-              className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              placeholder="Email"
-              value={form.contactEmail}
-              onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
-              type="email"
-            />
-            <input
-              className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              placeholder="Telegram (e.g. @nickname)"
-              value={form.contactTelegram}
-              onChange={(e) => setForm({ ...form, contactTelegram: e.target.value })}
-            />
-            <input
-              className="sm:col-span-2 px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              placeholder="Nostr npub"
-              value={form.contactNostr}
-              onChange={(e) => setForm({ ...form, contactNostr: e.target.value })}
-            />
-          </div>
-
-          <div className="mt-2 text-xs text-white/60">
-            Provide at least one contact for proactive updates: <span className="text-white/80 font-medium">email</span>, Telegram, or <span className="text-white/80 font-medium">Nostr</span>.
-            Email and Nostr contacts automatically receive updates for every status change.
-          </div>
+        <div className="mt-2 text-xs bc-checkout-muted">
+          {tx("Couriers require a valid phone number to accept the parcel.", "Il corriere richiede un numero di telefono valido per la spedizione.")}
         </div>
 
         {/* Notes (optional) */}
         <div className="mt-6">
-          <div className="text-lg font-semibold mb-2">Notes (optional)</div>
-          <textarea
+
+          <label className="bc-checkout-label">
+  <span>{tx("Notes", "Note")} <small>{tx("Optional", "Facoltativo")}</small></span>
+  <textarea
             rows={4}
-            className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder="Anything you'd like us to know (delivery preferences, gift message, VAT details, etc.)"
+            className="w-full bc-checkout-field"
+            placeholder={tx("Notes", "Note")}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
           />
+</label>
         </div>
 
         <div className="mt-6">
-          <div className="text-lg font-semibold mb-2">Payment Method</div>
-          <div className="flex flex-wrap gap-2">
+          <div className="checkout-step">
+            <span>03</span>
+            <div>
+              <h2>{tx("Payment method", "Metodo di pagamento")}</h2>
+              <p>{tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin.")}</p>
+            </div>
+          </div>
+          <div className="checkout-methods">
             <button
               type="button"
-              className={`px-3 py-2 rounded-2xl ring-1 ${paymentMethod === "lightning" ? "bg-indigo-500/90 ring-indigo-400/60 text-white" : "bg-slate-900 ring-white/10 text-white/80"}`}
+              className={`checkout-method ${paymentMethod === "lightning" ? "active" : ""}`} aria-pressed={paymentMethod === "lightning"}
               onClick={() => changePaymentMethod("lightning")}
             >
-              Lightning (fast)
+              <span className="checkout-method-mark" aria-hidden="true">ϟ</span>
+                <span>
+                  <strong>Lightning</strong>
+                  <small>{tx("Fast Bitcoin payment", "Pagamento rapido in Bitcoin")}</small>
+                </span>
+                <span className="checkout-radio" aria-hidden="true"/>
             </button>
             <button
               type="button"
-              className={`px-3 py-2 rounded-2xl ring-1 ${paymentMethod === "onchain" ? "bg-emerald-600/80 ring-emerald-400/60 text-white" : "bg-slate-900 ring-white/10 text-white/80"} ${!onchainAllowed ? "opacity-50 cursor-not-allowed" : ""}`}
+              className={`checkout-method ${paymentMethod === "onchain" ? "active" : ""}`} aria-pressed={paymentMethod === "onchain"}
               onClick={() => {
                 if (onchainAllowed) changePaymentMethod("onchain");
               }}
               disabled={!onchainAllowed}
             >
-              On-chain (BTC)
+              <span className="checkout-method-mark" aria-hidden="true">₿</span>
+                <span>
+                  <strong>On-chain Bitcoin</strong>
+                  <small>{tx("Wallet-to-wallet payment", "Pagamento diretto tra wallet")}</small>
+                </span>
+                <span className="checkout-radio" aria-hidden="true"/>
             </button>
           </div>
-          <div className="mt-2 text-xs text-white/60">
-            Lightning is instant. On-chain is monitored automatically: we detect mempool → confirmation → paid and mark your order automatically.
+          <div className="mt-2 text-xs bc-checkout-muted">
+            {tx("Lightning payments are usually instant. On-chain payments are monitored automatically until confirmation.", "I pagamenti Lightning sono generalmente immediati. I pagamenti on-chain vengono monitorati automaticamente fino alla conferma.")}
             {!onchainAllowed && paymentConfig?.onchainMinSats ? (
-              <div className="text-amber-200 mt-1">
-                On-chain available from {formatSats(paymentConfig.onchainMinSats)} sats.
+              <div className="bc-checkout-warning mt-1">
+                {tx("On-chain available from", "Pagamento on-chain disponibile da")} {formatSats(paymentConfig.onchainMinSats)} sats.
               </div>
             ) : null}
           </div>
@@ -525,18 +643,19 @@ export default function Checkout() {
 
         {!inv && (
           <AsyncButton
-            className="mt-6 pay-now-btn"
+            className="mt-6 pay-now-btn button-dark checkout-submit"
             onClick={submit}
-            busyText={paymentMethod === "onchain" ? "Creating on-chain request…" : "Creating invoice…"}
+            busyText={paymentMethod === "onchain" ? tx("Creating on-chain request…", "Creazione richiesta on-chain…") : tx("Creating invoice…", "Creazione fattura…")}
           >
-            Pay Now
+            {PREVIEW_MODE ? tx("Simulate payment", "Simula pagamento") : tx("Pay Now", "Paga ora")}
           </AsyncButton>
         )}
       </div>
 
       {/* Order summary */}
-      <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
-        <div className="text-lg font-semibold mb-4">Order Summary</div>
+      <aside className="checkout-summary">
+        <span className="eyebrow">{tx("Your selection", "La tua selezione")}</span>
+          <h2>{tx("Order Summary", "Riepilogo dell’ordine")}</h2>
         <ul className="space-y-3">
           {items.map((it) => {
             const img = absoluteApiUrl(
@@ -550,36 +669,32 @@ export default function Checkout() {
               (Array.isArray(it.product.images) ? it.product.images[0] : null)
             );
             return (
-              <li key={it.product.id} className="flex items-center gap-3">
-                <div className="w-16 h-12 rounded-xl overflow-hidden bg-slate-800 ring-1 ring-white/10">
+              <li key={it.product.id} className="checkout-summary-item">
+                <div className="bc-checkout-image">
                   {img ? (
                     <img
                       src={img}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                       alt=""
                       loading="lazy"
                     />
                   ) : (
-                    <div className="w-full h-full grid place-items-center text-white/60 text-xs">
+                    <div className="w-full h-full grid place-items-center bc-checkout-muted text-xs">
                       Art
                     </div>
                   )}
                 </div>
                 <div className="flex-1">
-                  <div className="font-medium">{it.product.title}</div>
+                  <strong>{it.product.title}</strong>
                   {Number.isFinite(it.qty) && it.qty > 1 ? (
-                    <div className="text-white/70 text-sm">
+                    <div className="bc-checkout-muted text-sm">
                       {formatSats(it.product.priceSats)} sats × {it.qty}
                     </div>
-                  ) : (
-                    <div className="text-white/70 text-sm">
-                      {formatSats(it.product.priceSats)} sats
-                    </div>
-                  )}
+                  ) : null}
                 </div>
                 {Number.isFinite(it.qty) && it.qty > 1 ? (
-                  <div className="text-right text-sm text-white/70">
-                    <div>Qty: {it.qty}</div>
+                  <div className="text-right text-sm bc-checkout-muted">
+                    <div>{tx("Qty:", "Qtà:")} {it.qty}</div>
                     <div className="font-semibold">
                       {formatSats((it.product.priceSats || 0) * it.qty)} sats
                     </div>
@@ -593,46 +708,46 @@ export default function Checkout() {
             );
           })}
         </ul>
-        <div className="mt-4 flex items-center justify-between">
-          <div className="text-white/70">Subtotal</div>
+        <div className="checkout-total-row">
+          <div className="bc-checkout-muted">{tx("Subtotal", "Subtotale")}</div>
           <div className="font-medium">{formatSats(subtotalSats)} sats</div>
         </div>
-        <div className="mt-1 flex items-center justify-between">
-          <div className="text-white/70">Shipping ({shipLabel})</div>
+        <div className="checkout-total-row">
+          <div className="bc-checkout-muted">{tx("Shipping", "Spedizione")} ({shipLabel})</div>
           <div className="text-right">
             {shippingUnavailable ? (
-              <span className="text-amber-200 font-medium text-sm">Not available</span>
+              <span className="bc-checkout-warning font-medium text-sm">{tx("Not available", "Non disponibile")}</span>
             ) : shippingSatsDisplay === 0 ? (
-              <span className="font-semibold uppercase">FREE</span>
+              <span className="font-semibold uppercase">{tx("FREE", "GRATUITA")}</span>
             ) : (
               <span className="font-medium">{formatSats(shippingSatsDisplay)} sats</span>
             )}
           </div>
         </div>
         {shippingUnavailable && (
-          <div className="mt-2 text-xs text-amber-200">
-            No shipping zone covers {countryLabel}. Choose a different country or contact us.
+          <div className="mt-2 text-xs bc-checkout-warning">
+            {tx("Shipping is not available for", "Spedizione non disponibile per")} {countryLabel}. {tx("Choose a different country or contact us.", "Scegli un altro paese o contattaci.")}
           </div>
         )}
-        <div className="mt-2 flex items-center justify-between text-lg">
-          <div className="font-semibold">Total</div>
+        <div className="checkout-total-row checkout-grand-total">
+          <div className="font-semibold">{tx("Total", "Totale")}</div>
           <div className="font-semibold">{formatSats(total)} sats</div>
         </div>
 
         {inv && (
-          <div className="mt-6 text-sm text-white/70">
-            {paymentMethod === "onchain" ? "On-chain amount (satoshis): " : "Invoice amount (satoshis): "}
+          <div className="mt-6 text-sm bc-checkout-muted">
+            {paymentMethod === "onchain" ? tx("On-chain amount (satoshis): ", "Importo on-chain (satoshi): ") : tx("Invoice amount (satoshis): ", "Importo fattura (satoshi): ")}
             <span className="font-semibold">
               {paymentMethod === "onchain"
                 ? formatSats(inv.onchainAmountSats || inv.satoshis || total)
                 : formatSats(inv.satoshis ?? inv.totalSats)}
             </span>
             {paymentMethod === "onchain" && paymentConfig?.onchainMinSats ? (
-              <span className="ml-2 text-xs text-white/50">(min {formatSats(paymentConfig.onchainMinSats)} sats)</span>
+              <span className="ml-2 text-xs bc-checkout-muted">(min {formatSats(paymentConfig.onchainMinSats)} sats)</span>
             ) : null}
           </div>
         )}
-      </div>
+      </aside>
 
       {/* QR Modal */}
       <AnimatePresence>
@@ -663,6 +778,8 @@ export default function Checkout() {
 }
 
 function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats, invoiceSats = 0, bip21 }) {
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
   const reduce = useReducedMotion();
@@ -679,12 +796,12 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
   const statusUpper = String(status || "PENDING").toUpperCase();
   const statusLabel = (() => {
     switch (statusUpper) {
-      case "MEMPOOL": return "Seen in mempool 🎉";
-      case "CONFIRMED": return "Confirmed on-chain";
-      case "PAID": return "Lightning invoice paid";
-      case "FAILED": return "Failed";
-      case "EXPIRED": return "Expired";
-      default: return "Waiting for payment";
+      case "MEMPOOL": return tx("Seen in mempool 🎉", "Pagamento rilevato nella mempool");
+      case "CONFIRMED": return tx("Confirmed on-chain", "Confermato on-chain");
+      case "PAID": return tx("Payment completed", "Pagamento completato");
+      case "FAILED": return tx("Failed", "Non riuscito");
+      case "EXPIRED": return tx("Expired", "Scaduto");
+      default: return tx("Waiting for payment", "In attesa del pagamento");
     }
   })();
   const statusClass = (() => {
@@ -733,25 +850,25 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
         className="relative w-full max-w-md mx-auto p-6 rounded-3xl bg-slate-900 ring-1 ring-white/10"
       >
         <div className="flex items-center gap-2">
-          <div className="text-lg font-semibold">Pay on-chain 🪙</div>
+          <div className="text-lg font-semibold">{tx("Pay on-chain 🪙", "Paga on-chain ₿")}</div>
           <span
             className={`ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] ${
               live
                 ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30"
                 : "bg-yellow-500/10 text-yellow-200 ring-1 ring-yellow-400/30"
             }`}
-            title={live ? "Live updates via SSE" : "Syncing via fallback polling"}
+            title={live ? tx("Live updates via SSE", "Aggiornamenti in tempo reale") : tx("Syncing via fallback polling", "Sincronizzazione periodica")}
           >
             <span
               className={`inline-block h-2 w-2 rounded-full ${
                 live ? "bg-emerald-400" : "bg-yellow-300 animate-pulse"
               }`}
             />
-            {live ? "LIVE" : "SYNCING"}
+            {live ? tx("LIVE", "IN DIRETTA") : tx("SYNCING", "SINCRONIZZAZIONE")}
           </span>
         </div>
         <div className="mt-2 text-white/80">
-          Pay once to this address with the exact amount. We’ll see it in mempool and confirm once in the block. We’ll contact you within 24h to arrange shipping.
+          {tx("Pay once to this address with the exact amount. We’ll see it in mempool and confirm once in the block. We’ll contact you within 24h to arrange shipping.", "Effettua un solo pagamento a questo indirizzo, per l’importo esatto. Rileveremo la transazione nella mempool e attenderemo la conferma sulla blockchain. Ti contatteremo entro 24 ore per organizzare la spedizione.")}
         </div>
 
         <div className="mt-3 flex flex-wrap gap-3 items-center">
@@ -762,32 +879,32 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
             initial={reduce ? false : { scale: 0.9, opacity: 0.6 }}
             animate={reduce ? {} : { scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 260, damping: 18 }}
-            className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium ring-2 ${statusClass}`}
+            className={`inline-flex items-center gap-2 px-3 py-1 rounded-none text-xs font-medium ring-2 ${statusClass}`}
           >
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-current/80" />
             {statusLabel}
           </motion.span>
           <span className="ml-auto text-xs text-white/70">
-            Expires in <span className="font-semibold text-white">{countdown}</span>
+            {tx("Expires in", "Scade tra")} <span className="font-semibold text-white">{countdown}</span>
           </span>
         </div>
         {feeSats > 0 && (
           <div className="mt-1 text-xs text-white/60">
-            Includes Boltz (submarine swap) fee: <span className="font-semibold text-white/80">{formatSats(feeSats)} sats</span>
+            {tx("Includes Boltz (submarine swap) fee:", "Include la commissione Boltz (submarine swap):")} <span className="font-semibold text-white/80">{formatSats(feeSats)} sats</span>
           </div>
         )}
         <div className="mt-4 grid place-items-center">
           {!isMempool ? (
             <>
               {uri ? (
-                <QR value={uri} href={uri} asLink className="rounded-2xl" ariaLabel="Open in on-chain wallet" />
+                <QR value={uri} href={uri} asLink className="rounded-2xl" ariaLabel={tx("Open in on-chain wallet", "Apri nel wallet on-chain")} />
               ) : (
                 <div className="w-40 h-40 rounded-2xl bg-slate-800 ring-1 ring-white/10 grid place-items-center text-white/60">
-                  Missing address
+                  {tx("Missing address", "Indirizzo mancante")}
                 </div>
               )}
               <div className="mt-2 text-xs text-white/60 text-center px-4">
-                Scan with your on-chain wallet or tap to open if supported.
+                {tx("Scan with your on-chain wallet or tap to open if supported.", "Scansiona con il tuo wallet on-chain oppure tocca il QR per aprirlo, se supportato.")}
               </div>
             </>
           ) : (
@@ -811,7 +928,7 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
                   />
                 </div>
                 <div className="text-center text-white/80 text-xs px-3">
-                  Hooray! We spotted your payment in mempool. Hang in there—once this hits the first confirmation, we’ll settle the payment automatically.
+                  {tx("Hooray! We spotted your payment in mempool. Hang in there—once this hits the first confirmation, we’ll settle the payment automatically.", "Abbiamo rilevato il tuo pagamento nella mempool. Alla prima conferma il pagamento verrà registrato automaticamente.")}
                 </div>
               </div>
             </div>
@@ -821,7 +938,7 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
         {!isMempool && (
           <div className="mt-5 space-y-3">
             <div>
-              <label className="block text-sm text-white/70 mb-1">Address</label>
+              <label className="block text-sm text-white/70 mb-1">{tx("Address", "Indirizzo Bitcoin")}</label>
               <div className="flex items-center gap-2">
                 <input
                   readOnly
@@ -832,14 +949,14 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
                 <button
                   onClick={() => copyValue(onchainAddress, setCopiedAddr)}
                   className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
-                  title="Copy address"
+                  title={tx("Copy address", "Copia indirizzo")}
                 >
-                  {copiedAddr ? "Copied!" : "Copy"}
+                  {copiedAddr ? tx("Copied!", "Copiato!") : tx("Copy", "Copia")}
                 </button>
               </div>
             </div>
             <div>
-              <label className="block text-sm text-white/70 mb-1">BIP-21 link</label>
+              <label className="block text-sm text-white/70 mb-1">{tx("BIP-21 link", "Link BIP-21")}</label>
               <div className="flex items-center gap-2">
                 <input
                   readOnly
@@ -850,9 +967,9 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
                 <button
                   onClick={() => copyValue(uri, setCopiedUri)}
                   className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
-                  title="Copy payment link"
+                  title={tx("Copy payment link", "Copia link di pagamento")}
                 >
-                  {copiedUri ? "Copied!" : "Copy"}
+                  {copiedUri ? tx("Copied!", "Copiato!") : tx("Copy", "Copia")}
                 </button>
               </div>
             </div>
@@ -860,15 +977,15 @@ function OnchainModal({ onClose, status, live, onchainAddress, onchainAmountSats
         )}
 
         <div className="mt-4 text-sm text-white/80">
-          Status: <span className="font-semibold">{statusLabel}</span>
+          {tx("Status:", "Stato:")} <span className="font-semibold">{statusLabel}</span>
         </div>
         <div className="mt-1 text-xs text-white/60">
-          Use normal or higher miner fees. Very low-fee transactions may not confirm before the timeout.
+          {tx("Use normal or higher miner fees. Very low-fee transactions may not confirm before the timeout.", "Utilizza commissioni di rete normali o superiori. Commissioni troppo basse potrebbero ritardare la conferma oltre il tempo previsto.")}
         </div>
 
         <div className="mt-6 text-right">
           <button className="px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10" onClick={onClose}>
-            Close
+            {tx("Close", "Chiudi")}
           </button>
         </div>
       </motion.div>
@@ -921,6 +1038,8 @@ function useStatusFeedback(status) {
 
 /** ---------- PayModal with countdown (timestamp-free), wake lock, no ring ---------- */
 function PayModal({ onClose, paymentRequest, satoshis, status, live }) {
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
   const [copied, setCopied] = useState(false);
   const lightningHref = `lightning:${paymentRequest || ""}`;
   // IMPORTANT: call hooks unconditionally (no optional chaining here)
@@ -1009,24 +1128,24 @@ function PayModal({ onClose, paymentRequest, satoshis, status, live }) {
         className="relative w-full max-w-md mx-auto p-6 rounded-3xl bg-slate-900 ring-1 ring-white/10"
       >
         <div className="flex items-center gap-2">
-          <div className="text-lg font-semibold">Pay with Lightning ⚡</div>
+          <div className="text-lg font-semibold">{tx("Pay with Lightning ⚡", "Paga con Lightning ⚡")}</div>
           <span
             className={`ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] ${
               live
                 ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30"
                 : "bg-yellow-500/10 text-yellow-200 ring-1 ring-yellow-400/30"
             }`}
-            title={live ? "Live updates via SSE" : "Syncing via fallback polling"}
+            title={live ? tx("Live updates via SSE", "Aggiornamenti in tempo reale") : tx("Syncing via fallback polling", "Sincronizzazione periodica")}
           >
             <span
               className={`inline-block h-2 w-2 rounded-full ${
                 live ? "bg-emerald-400" : "bg-yellow-300 animate-pulse"
               }`}
             />
-            {live ? "LIVE" : "SYNCING"}
+            {live ? tx("LIVE", "IN DIRETTA") : tx("SYNCING", "SINCRONIZZAZIONE")}
           </span>
         </div>
-        <div className="mt-2 text-white/80">Tap the QR to open your wallet or copy the invoice:</div>
+        <div className="mt-2 text-white/80">{tx("Tap the QR to open your wallet or copy the invoice:", "Tocca il QR per aprire il wallet oppure copia la fattura:")}</div>
         <div className="mt-2 text-xl font-semibold">{formatSats(satoshis)} sats</div>
 
         {/* QR only */}
@@ -1035,19 +1154,19 @@ function PayModal({ onClose, paymentRequest, satoshis, status, live }) {
             <QR value={paymentRequest} asLink={!expired} className="rounded-2xl min-w-[200px] min-h-[200px]" />
           </div>
           <div className="mt-2 text-xs text-white/60">
-            {expired ? "Invoice expired – create a new one." : "Tip: On mobile, tap the QR to open your wallet."}
+            {expired ? tx("Invoice expired – create a new one.", "Fattura scaduta: creane una nuova.") : tx("Tip: On mobile, tap the QR to open your wallet.", "Su smartphone, tocca il QR per aprire il wallet.")}
           </div>
 
           {/* Countdown */}
           <div className="mt-3 text-sm">
-            <span className="text-white/70">Time left:</span>{" "}
+            <span className="text-white/70">{tx("Time left:", "Tempo rimanente:")}</span>{" "}
             <span className={`font-semibold ${expired ? "text-red-300" : ""}`}>{mmss(secsLeft)}</span>
           </div>
         </div>
 
         {/* Copyable invoice string */}
         <div className="mt-5">
-          <label className="block text-sm text-white/70 mb-1">Lightning Invoice</label>
+          <label className="block text-sm text-white/70 mb-1">{tx("Lightning Invoice", "Fattura Lightning")}</label>
           <div className="flex items-center gap-2">
             <input
               readOnly
@@ -1055,8 +1174,8 @@ function PayModal({ onClose, paymentRequest, satoshis, status, live }) {
               onFocus={(e) => e.target.select()}
               className="flex-1 px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10 font-mono text-xs break-all"
             />
-            <button onClick={copyInvoice} className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10" title="Copy invoice">
-              {copied ? "Copied!" : "Copy"}
+            <button onClick={copyInvoice} className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10" title={tx("Copy invoice", "Copia fattura")}>
+              {copied ? tx("Copied!", "Copiato!") : tx("Copy", "Copia")}
             </button>
           </div>
           <div className="mt-2 flex items-center gap-2">
@@ -1070,25 +1189,25 @@ function PayModal({ onClose, paymentRequest, satoshis, status, live }) {
                 if (expired) e.preventDefault();
               }}
             >
-              Open in wallet
+              {tx("Open in wallet", "Apri nel wallet")}
             </a>
             {expired && (
-              <button className="px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10" onClick={onClose} title="Close and create a new invoice">
-                Close
+              <button className="px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10" onClick={onClose} title={tx("Close and create a new invoice", "Chiudi e crea una nuova fattura")}>
+                {tx("Close", "Chiudi")}
               </button>
             )}
           </div>
         </div>
 
       <div className="mt-4 text-sm text-white/80" aria-live="polite">
-          Status: <span className="font-semibold">{status || "PENDING"}</span>
+          {tx("Status:", "Stato:")} <span className="font-semibold">{({ PENDING: tx("Pending", "In attesa"), PAID: tx("Paid", "Pagato"), EXPIRED: tx("Expired", "Scaduto"), FAILED: tx("Failed", "Non riuscito") })[String(status || "PENDING").toUpperCase()] || status}</span>
         </div>
-        <div className="mt-1 text-xs text-white/60">Once paid, we’ll contact you within 24h to arrange shipping.</div>
+        <div className="mt-1 text-xs text-white/60">{tx("Once paid, we’ll contact you within 24h to arrange shipping.", "Dopo il pagamento ti contatteremo entro 24 ore per organizzare la spedizione.")}</div>
 
         {!expired && (
           <div className="mt-6 text-right">
             <button className="px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10" onClick={onClose}>
-              Close
+              {tx("Close", "Chiudi")}
             </button>
           </div>
         )}

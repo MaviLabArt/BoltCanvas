@@ -12,7 +12,7 @@ export default function LoginDialog({ open, onClose }) {
       >
         <button
           onClick={onClose}
-          className="absolute right-3 top-3 h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm"
+          className="absolute right-3 top-3 h-8 w-8 rounded-none bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm"
           aria-label="Close"
         >
           ✕

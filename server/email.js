@@ -322,3 +322,57 @@ export async function sendOrderStatusEmail(order, status) {
 }
 
 export { label };
+
+
+/**
+ * Send a validated commission request to the configured shop owner.
+ * Never use visitor input as the SMTP sender or recipient.
+ */
+export async function sendCommissionEmail({ name, email, message }) {
+  const preview = ["1", "true", "yes"].includes(
+    String(process.env.PREVIEW_MODE || "").toLowerCase()
+  );
+
+  if (preview || process.env.NODE_ENV === "test") {
+    throw new Error("Commission delivery disabled");
+  }
+
+  const recipient = String(
+    process.env.SMTP_COMMISSIONS_TO || ""
+  ).trim();
+
+  const from = String(MAIL.fromAddress || "").trim();
+
+  if (!MAIL.enabled || !MAIL.host || !from ||
+      !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient)) {
+    throw new Error("Commission email unavailable");
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: MAIL.host,
+    port: MAIL.port,
+    secure: MAIL.secure,
+    auth: (MAIL.user || MAIL.pass)
+      ? { user: MAIL.user, pass: MAIL.pass }
+      : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000
+  });
+
+  const result = await transporter.sendMail({
+    from: { name: MAIL.fromName || "Bancarella", address: from },
+    to: recipient,
+    replyTo: { address: email },
+    subject: "[Bancarella] New commission request",
+    text: `Name: ${name}\\nEmail: ${email}\\n\\n${message}`,
+    envelope: {
+      from: MAIL.envelopeFrom || from,
+      to: recipient
+    }
+  });
+
+  if (!result.accepted?.length) {
+    throw new Error("Commission email not accepted");
+  }
+}

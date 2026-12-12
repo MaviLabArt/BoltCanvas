@@ -186,7 +186,7 @@ function mergeCartState(localEntries, remoteEntries) {
   return order.map((id) => map.get(id));
 }
 
-export function CartProvider({ children }) {
+function CartProviderLive({ children }) {
   const [items, setItems] = useState(() => {
     const revived = reviveStoredItems(readStoredItems());
     safePersist(revived);
@@ -475,6 +475,90 @@ export function CartProvider({ children }) {
       <CartToast notice={lastAdded} onHide={() => setLastAdded(null)} />
     </Ctx.Provider>
   );
+}
+
+
+const PREVIEW_CART_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+function CartProviderPreview({ children }) {
+  const [items, setItems] = useState([]);
+
+  function add(product, qty = 1) {
+    if (!product?.id || !product.available ||
+        product.hidden ||
+        product.artworkStatus !== "for_sale") return;
+
+    const snapshot = snapshotProduct({
+      ...product,
+      isUnique: product.isUnique ?? true,
+      quantityAvailable: product.quantityAvailable ?? undefined
+    });
+
+    if (!snapshot?.available) return;
+
+    delete snapshot.__needsShippingHydrate;
+
+    if (snapshot.isUnique) {
+      snapshot.maxQuantity = Math.min(1, snapshot.maxQuantity);
+    }
+
+    snapshot.maxQuantity = Math.floor(snapshot.maxQuantity);
+
+    const amount = clampQty(qty, snapshot);
+    if (amount <= 0) return;
+
+    setItems(prev => {
+      const existing = prev.find(it => it.product.id === snapshot.id);
+
+      if (existing) {
+        const nextQty = clampQty(existing.qty + amount, snapshot);
+
+        if (nextQty <= existing.qty) return prev;
+
+        return prev.map(it => it.product.id === snapshot.id
+          ? { product: snapshot, qty: nextQty }
+          : it);
+      }
+
+      if (prev.length >= MAX_CART_ITEMS) return prev;
+
+      return [...prev, { product: snapshot, qty: amount }];
+    });
+  }
+
+  function remove(id) {
+    setItems(prev => prev.filter(it => it.product.id !== id));
+  }
+
+  function updateQty(id, qty) {
+    setItems(prev => prev.map(it => {
+      if (it.product.id !== id) return it;
+      return { ...it, qty: clampQty(qty, it.product) };
+    }).filter(it => it.qty > 0));
+  }
+
+  const clear = useCallback(() => setItems([]), []);
+
+  const value = {
+    items,
+    add,
+    remove,
+    updateQty,
+    clear,
+    subtotal: () => items.reduce(
+      (sum, it) => sum + Number(it.product.priceSats || 0) * it.qty, 0
+    ),
+    count: items.reduce((sum, it) => sum + it.qty, 0),
+    nostrPubkey: ""
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function CartProvider({ children }) {
+  if (PREVIEW_CART_MODE) {
+    return <CartProviderPreview>{children}</CartProviderPreview>;
+  }
+  return <CartProviderLive>{children}</CartProviderLive>;
 }
 
 export function useCart() {

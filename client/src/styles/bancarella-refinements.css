@@ -1,0 +1,330 @@
+/* Bancarella — final storefront refinements */
+
+/* Brand caption */
+#root .bancarella-storefront .header > .brand .brand-caption {
+  font-size: 12px !important;
+  letter-spacing: .04em !important;
+  line-height: 1.4;
+  white-space: nowrap !important;
+  text-align: center;
+}
+
+@media (max-width: 850px) {
+  #root .bancarella-storefront .header > .brand .brand-caption {
+    font-size: 11px !important;
+    letter-spacing: 0 !important;
+  }
+}
+
+/* Rectangular catalog controls */
+#root .bancarella-storefront .filter {
+  border-radius: 0 !important;
+  min-height: 44px;
+}
+
+/* Quiet navigation interactions */
+@media (hover: hover) and (pointer: fine) {
+  #root .bancarella-storefront .header .nav button:not(:disabled):hover,
+  #root .bancarella-storefront .header .header-actions button:not(:disabled):hover,
+  #root .bancarella-storefront .header .header-actions a:hover {
+    background: transparent !important;
+    color: var(--copper) !important;
+    box-shadow: none !important;
+    transform: none !important;
+    translate: none !important;
+  }
+}
+
+/* Checkout primary action */
+#root .bancarella-storefront .bc-checkout-page .pay-now-btn {
+  background: #292B2A !important;
+  color: #F5F0E6 !important;
+  border: 1px solid #292B2A !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-height: 48px;
+}
+
+#root .bancarella-storefront[data-theme="dark"] .bc-checkout-page .pay-now-btn {
+  background: #F5F0E6 !important;
+  color: #292B2A !important;
+  border-color: #F5F0E6 !important;
+}
+
+#root .bancarella-storefront .bc-checkout-page .pay-now-btn:not(:disabled):hover {
+  background: var(--copper) !important;
+  color: #171918 !important;
+  border-color: var(--copper) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+#root .bancarella-storefront .bc-checkout-page .pay-now-btn:focus-visible {
+  outline: 2px solid var(--copper) !important;
+  outline-offset: 3px;
+  box-shadow: none !important;
+}
+
+#root .bancarella-storefront .bc-checkout-page .pay-now-btn:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+#root .bancarella-storefront .bc-checkout-page .pay-now-btn.btn-loading {
+  background: #817C70 !important;
+}
+
+/* Selected artworks — open editorial layout */
+
+#root .bancarella-storefront .bc-selected-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: clamp(24px, 5vw, 64px);
+}
+
+#root .bancarella-storefront .bc-selected-single {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+#root .bancarella-storefront .bc-selected-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 18px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-image,
+#root .bancarella-storefront .bc-selected-item .selected-image-trigger {
+  width: 100%;
+  height: auto !important;
+  min-height: 0 !important;
+  background: transparent;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-image img {
+  display: block;
+  width: 100%;
+  height: auto !important;
+  max-height: 440px !important;
+  object-fit: contain !important;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-copy {
+  width: 100%;
+  padding: 0 !important;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-copy h3 {
+  font-size: clamp(25px, 3vw, 38px) !important;
+  line-height: 1.2;
+  margin-block: 8px 12px;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-copy p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+#root .bancarella-storefront .bc-selected-item .selected-art-facts {
+  margin: 14px 0;
+  gap: 6px;
+}
+
+@media (max-width: 620px) {
+  #root .bancarella-storefront .bc-selected-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+
+/* Order tracking — editorial presentation */
+
+#root .bancarella-storefront .bc-order-page {
+  --bc-order-panel: #ECE5D9;
+  --bc-order-line: #D1C8BA;
+  color: #292B2A;
+  padding-bottom: 48px;
+}
+
+#root .bancarella-storefront[data-theme="dark"] .bc-order-page {
+  --bc-order-panel: #252825;
+  --bc-order-line: #484A44;
+  color: #F1EADF;
+}
+
+#root .bancarella-storefront .bc-order-page [class*="bg-slate-"] {
+  background: var(--bc-order-panel) !important;
+  color: inherit !important;
+}
+
+#root .bancarella-storefront .bc-order-page [class*="text-white"] {
+  color: inherit !important;
+}
+
+#root .bancarella-storefront .bc-order-page [class*="rounded-"] {
+  border-radius: 0 !important;
+}
+
+#root .bancarella-storefront .bc-order-page [class*="ring-1"] {
+  box-shadow: none !important;
+  border: 1px solid var(--bc-order-line);
+}
+
+#root .bancarella-storefront .bc-order-page .pointer-events-none.absolute {
+  display: none;
+}
+
+#root .bancarella-storefront .bc-order-page .text-3xl {
+  font-family: var(--serif);
+  font-size: clamp(30px, 4vw, 48px);
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+#root .bancarella-storefront .bc-order-page .bc-order-primary {
+  background: #292B2A !important;
+  color: #F5F0E6 !important;
+}
+
+#root .bancarella-storefront[data-theme="dark"] .bc-order-page .bc-order-primary {
+  background: #F5F0E6 !important;
+  color: #292B2A !important;
+}
+
+#root .bancarella-storefront .bc-order-page .bc-order-primary:hover {
+  background: var(--copper) !important;
+  color: #171918 !important;
+}
+
+#root .bancarella-storefront .bc-order-demo {
+  max-width: 896px;
+  margin: 0 auto 24px;
+  padding: 18px;
+  border: 1px dashed var(--copper);
+  font-size: 13px;
+}
+
+#root .bancarella-storefront .bc-order-demo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#root .bancarella-storefront .bc-order-demo-controls button[aria-pressed="true"] {
+  background: var(--copper) !important;
+  color: #171918 !important;
+}
+
+
+/* Responsive brand and storefront interaction colors */
+
+#root .bancarella-storefront {
+  --site-hover-bg: #D8B363;
+  --site-hover-fg: #292B2A;
+}
+
+#root .bancarella-storefront .header > .brand {
+  min-width: 0 !important;
+  flex-shrink: 1 !important;
+}
+
+#root .bancarella-storefront .header > .brand .brand-logo {
+  display: block;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  object-fit: contain;
+}
+
+#root .bancarella-storefront .header > .brand .brand-caption {
+  white-space: nowrap !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  text-align: center;
+}
+
+@media (max-width: 850px) {
+  #root .bancarella-storefront .header > .brand {
+    flex: 0 1 var(--bc-logo-mobile, 160px) !important;
+    max-width: 48% !important;
+  }
+
+  #root .bancarella-storefront .header-actions {
+    flex-shrink: 0;
+  }
+
+  #root .bancarella-storefront .header > .brand .brand-caption {
+    font-size: clamp(9px, 2.8vw, 11px) !important;
+    letter-spacing: 0 !important;
+  }
+}
+
+@media (max-width: 360px) {
+  #root .bancarella-storefront .header {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+
+  #root .bancarella-storefront .header > .brand {
+    max-width: 50% !important;
+  }
+}
+
+/* Accessible interaction feedback */
+
+#root .bancarella-storefront button:focus-visible,
+#root .bancarella-storefront a:focus-visible {
+  outline: 2px solid var(--copper) !important;
+  outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #root .bancarella-storefront button[class*="hover:bg-indigo"]:not(:disabled):hover,
+  #root .bancarella-storefront a[class*="hover:bg-indigo"]:hover {
+    background: #D8B363 !important;
+    color: #292B2A !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Selected artworks: rectangular availability labels */
+#root .bancarella-storefront .selected-art-facts .art-badge.production-status {
+  border-radius: 0 !important;
+}
+
+/* Artwork status labels: rectangular, translucent grey */
+#root .bancarella-storefront.site-shell .art-badge.production-status {
+  border-radius: 0 !important;
+  background: rgba(85, 85, 85, 0.85) !important;
+  color: #F5F0E6 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Selected artworks: ivory background and dark text */
+#root .bancarella-storefront.site-shell .selected-art-facts .art-badge.production-status {
+  border-radius: 0 !important;
+  background: #F5F0E6 !important;
+  color: #292B2A !important;
+  border-color: #D1C8BA !important;
+}
+
+
+/* Selected artworks: adaptive panoramic layout */
+#root .bancarella-storefront .bc-selected-grid.bc-selected-stacked {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1000px;
+  margin-inline: auto;
+  gap: clamp(40px, 6vw, 80px);
+}

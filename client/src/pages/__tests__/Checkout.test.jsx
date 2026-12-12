@@ -79,6 +79,10 @@ vi.mock("framer-motion", () => {
 vi.mock("light-bolt11-decoder", () => ({ decode: () => ({ sections: [{ name: "expiry", value: 600 }] }) }));
 vi.mock("../../utils/loadNip19.js", () => ({ loadNip19: async () => ({ npubEncode: (v) => `npub${v}` }) }));
 
+vi.mock("../../store/storefrontLanguage.jsx", () => ({
+  useStorefrontLanguage: () => ({ language: "en" })
+}));
+
 global.alert = vi.fn();
 
 describe("Checkout page", () => {
@@ -128,6 +132,65 @@ describe("Checkout page", () => {
     }
   });
 
+  it.each([
+    "Name",
+    "Surname",
+    "Address",
+    "City",
+    "Province / State",
+    "Postal code",
+    "Country",
+    "Phone number",
+    "Email"
+  ])("rejects checkout without %s", async (missing) => {
+    const Checkout = (await import("../Checkout.jsx")).default;
+
+    await act(async () => {
+      render(<MemoryRouter><Checkout /></MemoryRouter>);
+    });
+
+    const fields = [
+      ["Name", "Test"],
+      ["Surname", "Buyer"],
+      ["Address", "123 Test Street"],
+      ["City", "Test City"],
+      ["Province / State", "TS"],
+      ["Postal code", "12345"],
+      ["Phone number", "123456789"],
+      ["Email", "buyer@example.com"]
+    ];
+
+    await act(async () => {
+      for (const [label, value] of fields) {
+        if (label !== missing) {
+          await userEvent.type(
+            screen.getByPlaceholderText(label),
+            value
+          );
+        }
+      }
+
+      if (missing !== "Country") {
+        await userEvent.selectOptions(
+          screen.getByRole("combobox"), "IT"
+        );
+      }
+
+      await userEvent.type(
+        screen.getByPlaceholderText("Telegram"),
+        "@testbuyer"
+      );
+
+      await userEvent.click(screen.getByText("Pay Now"));
+    });
+
+    expect(global.alert).toHaveBeenCalledWith(
+      missing + " is required."
+    );
+
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
   it("creates an invoice and shows the pay modal", async () => {
     const Checkout = (await import("../Checkout.jsx")).default;
     await act(async () => {
@@ -146,9 +209,9 @@ describe("Checkout page", () => {
       await userEvent.type(screen.getByPlaceholderText("Province / State"), "TS");
       await userEvent.type(screen.getByPlaceholderText("Postal code"), "12345");
       await userEvent.selectOptions(screen.getByRole("combobox"), "IT");
-      await userEvent.type(screen.getByPlaceholderText("Phone number (required for courier)"), "123");
+      await userEvent.type(screen.getByPlaceholderText("Phone number"), "123");
       await userEvent.type(screen.getByPlaceholderText("Email"), "a@b.com");
-      await userEvent.type(screen.getByPlaceholderText("Telegram (e.g. @nickname)"), "@me");
+      await userEvent.type(screen.getByPlaceholderText("Telegram"), "@me");
       await userEvent.click(screen.getByText("Pay Now"));
     });
 

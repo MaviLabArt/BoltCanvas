@@ -1,10 +1,16 @@
+import api from "../services/api.js";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import QR from "../components/QR.jsx";
 import { renderMarkdown } from "../utils/markdown.js";
 import { useSettings } from "../store/settings.jsx";
 
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+
 export default function About() {
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
   const { settings: remoteSettings } = useSettings();
   const [s, setS] = useState(null);
 
@@ -39,9 +45,10 @@ export default function About() {
   }
 
   async function createZapInvoice() {
+    if (PREVIEW_MODE) return;
     const sats = Math.max(1, Math.floor(Number(zapSats || 0)));
     if (!Number.isFinite(sats) || sats <= 0) {
-      setZapError("Amount must be at least 1 sat.");
+      setZapError(tx("Amount must be at least 1 sat.", "L’importo deve essere di almeno 1 sat."));
       return;
     }
 
@@ -63,7 +70,7 @@ export default function About() {
       const satoshis = data?.satoshis ?? sats;
       setZapInvoice(data ? { ...data, note: noteForInvoice, satoshis } : null);
     } catch (err) {
-      const msg = err?.response?.data?.error || "Failed to create zap invoice";
+      const msg = err?.response?.data?.error || tx("Failed to create zap invoice", "Impossibile creare la fattura Zap");
       setZapError(msg);
     } finally {
       setCreating(false);
@@ -77,7 +84,7 @@ export default function About() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      setZapError("Unable to copy invoice. Please copy it manually.");
+      setZapError(tx("Unable to copy invoice. Please copy it manually.", "Impossibile copiare la fattura. Copiala manualmente."));
     }
   }
 
@@ -92,70 +99,107 @@ export default function About() {
   }
 
   return (
-    <section className="pt-8">
+    <section className="subpage bc-about-page">
       <div className="mb-4">
-        <button
-          className="px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10"
-          onClick={() => nav(-1)}
-        >
-          ← Back
+        <button type="button" className="text-action"
+          onClick={() => nav(-1)}>
+          {tx("← Back", "← Indietro")}
         </button>
       </div>
-      <div className="max-w-3xl mx-auto rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
-        <div className="flex items-start gap-5">
-          {s.aboutImage ? (
-            <img
-              src={s.aboutImage}
-              alt="Portrait"
-              className="w-28 h-28 rounded-2xl object-cover ring-1 ring-white/10"
-            />
-          ) : null}
-          <div>
-            <h1 className="heading text-2xl sm:text-3xl font-semibold">
-              {s.aboutTitle || "About Us"}
-            </h1>
-            {s.contactNote ? (
-              <div className="mt-1 text-sm text-white/60">{s.contactNote}</div>
-            ) : null}
 
-            {/* Nostr identity (optional) */}
+      <span className="eyebrow">
+        {tx(
+          s.aboutEyebrow ?? "Behind the work",
+          s.aboutEyebrowIt ?? "Dietro le opere"
+        )}
+      </span>
+
+      <h1 className="page-title">
+        {tx(
+          s.aboutTitle && s.aboutTitle !== "About Us"
+            ? s.aboutTitle
+            : "About me...",
+          s.aboutTitleIt || "Qualcosa di me..."
+        )}
+      </h1>
+
+      <p className="page-intro">
+        {tx(
+          s.aboutIntro ?? "A personal space for the story, practice and point of view behind IsolabellArt.",
+          s.aboutIntroIt ?? "Uno spazio personale per raccontare la storia, la ricerca e lo sguardo dietro IsolabellArt."
+        )}
+      </p>
+
+      <div className="bc-about-content">
+        <div className={s.aboutImage
+          ? "about-layout" : "about-layout bc-about-no-image"}>
+
+          {s.aboutImage && (
+            <div className="about-image">
+              <img src={s.aboutImage}
+                alt={tx("Portrait of the artist", "Ritratto dell’artista")}
+                loading="lazy" decoding="async"/>
+            </div>
+          )}
+
+          <div className="about-copy">
+            <span className="eyebrow">
+              {tx(
+                s.aboutNoteHeading ?? "A note from the studio",
+                s.aboutNoteHeadingIt ?? "Una nota dallo studio"
+              )}
+            </span>
+
+            {tx(s.aboutBody, s.aboutBodyIt || s.aboutBody) && (
+              <div className="markdown-content bc-about-markdown"
+                dangerouslySetInnerHTML={{
+                  __html: renderMarkdown(tx(s.aboutBody, s.aboutBodyIt || s.aboutBody))
+                }}
+              />
+            )}
+
+            {tx(s.contactNote, s.contactNoteIt ?? s.contactNote) && (
+              <p>{tx(s.contactNote, s.contactNoteIt ?? s.contactNote)}</p>
+            )}
+
             {(s.nostrNpub || s.nostrNip05) && (
-              <div className="mt-2 text-sm text-white/60">
-                {s.nostrNip05 ? <div>NIP-05: {s.nostrNip05}</div> : null}
-                {s.nostrNpub ? <div>npub: <span className="break-all">{s.nostrNpub}</span></div> : null}
+              <div className="bc-about-identity">
+                {s.nostrNip05 && <div>NIP-05: {s.nostrNip05}</div>}
+                {s.nostrNpub && (
+                  <div>npub: <span className="break-all">{s.nostrNpub}</span></div>
+                )}
               </div>
             )}
+
+            <button type="button" className="text-action"
+              onClick={() => nav("/commissions")}>
+              {tx("Start a conversation", "Inizia una conversazione")} ↗
+            </button>
           </div>
         </div>
-        {s.aboutBody && (
-          <div
-            className="mt-5 text-white/80 space-y-4 leading-relaxed markdown-content"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(s.aboutBody) }}
-          />
-        )}
 
         {/* --- Lightning Zaps --- */}
-        {s.lightningAddress ? (
-          <div className="mt-6 rounded-2xl p-4 bg-slate-950 ring-1 ring-white/10">
+        {!PREVIEW_MODE && s.lightningAddress ? (
+          <div className="bc-about-zap">
             <div className="flex items-center gap-3">
-              <div className="text-lg font-semibold">Send a Zap ⚡</div>
+              <div className="text-lg font-semibold">{tx("Send a Zap", "Invia uno Zap")} ⚡</div>
             </div>
             <div className="mt-2 text-white/80">
-              Lightning Address: <span className="font-semibold">{s.lightningAddress}</span>
+              {tx("Lightning Address:", "Indirizzo Lightning:")} <span className="font-semibold">{s.lightningAddress}</span>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 onClick={openZap}
-                className="px-3 py-2 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500 ring-1 ring-white/10"
+                className="button-dark"
               >
-                Zap now
+                {tx("Zap now", "Invia uno Zap")}
               </button>
               {/* Basic deep link for wallets that support lightning:you@domain */}
               <a
                 href={lightningHrefFromAddress(s.lightningAddress)}
-                className="px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10"
+                className="text-action"
               >
-                Open in wallet
+                {tx("Open in wallet", "Apri nel wallet")}
               </a>
             </div>
 
@@ -168,28 +212,28 @@ export default function About() {
       </div>
 
       {/* Zap modal */}
-      {zapOpen && (
+      {!PREVIEW_MODE && zapOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center px-4 py-6">
           <div className="absolute inset-0 bg-black/70" onClick={()=>setZapOpen(false)} />
           <div className="relative w-full max-w-lg sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-slate-900 ring-1 ring-white/10 overflow-hidden">
             <div className="absolute right-4 top-4 sm:hidden">
               <button
                 type="button"
-                className="px-2 py-1 rounded-full bg-white/10 text-xs text-white/70"
+                className="px-2 py-1 rounded-none bg-white/10 text-xs text-white/70"
                 onClick={()=>setZapOpen(false)}
               >
-                Close
+                {tx("Close", "Chiudi")}
               </button>
             </div>
             <div className="max-h-[85vh] overflow-y-auto p-6 sm:p-6">
-              <div className="text-lg font-semibold">Send a Zap ⚡</div>
+              <div className="text-lg font-semibold">{tx("Send a Zap", "Invia uno Zap")} ⚡</div>
               {!hasInvoice ? (
                 <>
                   <div className="mt-2 text-white/70">
-                    Choose amount and optionally include a note. We’ll generate a Lightning invoice for you.
+                    {tx("Choose amount and optionally include a note. We’ll generate a Lightning invoice for you.", "Scegli l’importo e aggiungi una nota, se vuoi. Genereremo una fattura Lightning.")}
                   </div>
                   <div className="mt-4 grid gap-3">
-                    <label className="text-sm text-white/70">Amount (sats)</label>
+                    <label className="text-sm text-white/70">{tx("Amount (sats)", "Importo (sats)")}</label>
                     <input
                       type="number"
                       min={1}
@@ -198,13 +242,13 @@ export default function About() {
                       value={zapSats}
                       onChange={(e) => setZapSats(e.target.value)}
                     />
-                    <label className="text-sm text-white/70">Note (optional)</label>
+                    <label className="text-sm text-white/70">{tx("Note (optional)", "Nota (facoltativa)")}</label>
                     <textarea
                       rows={3}
                       className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
                       value={zapNote}
                       onChange={(e) => setZapNote(e.target.value)}
-                      placeholder="Say thanks or include your npub"
+                      placeholder={tx("Say thanks or include your npub", "Scrivi un ringraziamento o inserisci il tuo npub")}
                     />
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
@@ -212,33 +256,33 @@ export default function About() {
                       className="w-full sm:w-auto px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10"
                       onClick={() => setZapOpen(false)}
                     >
-                      Close
+                      {tx("Close", "Chiudi")}
                     </button>
                     <button
                       className="w-full sm:w-auto px-3 py-2 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500"
                       onClick={createZapInvoice}
                       disabled={creating}
-                      title="Create Lightning invoice"
+                      title={tx("Create Lightning invoice", "Crea fattura Lightning")}
                     >
-                      {creating ? "Creating…" : "Create invoice"}
+                      {creating ? tx("Creating…", "Creazione…") : tx("Create invoice", "Crea fattura")}
                     </button>
                   </div>
                 </>
               ) : (
                 <>
                   <div className="mt-2 text-white/70">
-                    Invoice ready. Scan or open it in your wallet to complete the zap.
+                    {tx("Invoice ready. Scan or open it in your wallet to complete the zap.", "Fattura pronta. Scansionala o aprila nel wallet per completare lo Zap.")}
                   </div>
                   <div className="mt-4 rounded-2xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-2">
                     <div className="flex items-center justify-between text-sm text-white/60">
-                      <span>Amount</span>
+                      <span>{tx("Amount", "Importo")}</span>
                       <span className="font-semibold text-white/80">
-                        {invoiceAmount.toLocaleString("en-US")} sats
+                        {invoiceAmount.toLocaleString(language === "it" ? "it-IT" : "en-US")} sats
                       </span>
                     </div>
                     {invoiceNote && (
                       <div className="text-xs text-white/50">
-                        Note: <span className="text-white/80 break-words">{invoiceNote}</span>
+                        {tx("Note:", "Nota:")} <span className="text-white/80 break-words">{invoiceNote}</span>
                       </div>
                     )}
                   </div>
@@ -249,13 +293,13 @@ export default function About() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Open in wallet
+                      {tx("Open in wallet", "Apri nel wallet")}
                     </a>
                     <button
                       className="w-full sm:w-auto px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10"
                       onClick={copyInvoice}
                     >
-                      {copied ? "Copied!" : "Copy invoice"}
+                      {copied ? tx("Copied!", "Copiata!") : tx("Copy invoice", "Copia fattura")}
                     </button>
                     <button
                       className="w-full sm:w-auto px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10"
@@ -265,13 +309,13 @@ export default function About() {
                         setCopied(false);
                       }}
                     >
-                      Create another
+                      {tx("Create another", "Crea un’altra fattura")}
                     </button>
                     <button
                       className="w-full sm:w-auto px-3 py-2 rounded-2xl bg-slate-800 ring-1 ring-white/10"
                       onClick={() => setZapOpen(false)}
                     >
-                      Close
+                      {tx("Close", "Chiudi")}
                     </button>
                   </div>
                   <div className="mt-5 flex flex-col items-center gap-3">

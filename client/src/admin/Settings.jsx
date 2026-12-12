@@ -72,10 +72,33 @@ export default function Settings() {
     logo: "",
     logoDark: "",
     logoLight: "",
+    logoWidthDesktop: 220,
+    logoWidthMobile: 160,
     favicon: "",
     // New/extended fields
     heroLine: "Quality pieces made for you and shipped with care.",
+    heroEyebrow: "",
+    heroEyebrowIt: "",
+    heroTitleLine: "",
+    heroTitleLineIt: "",
+    heroTitleAccent: "",
+    heroTitleAccentIt: "",
+    heroDescription: "",
+    heroDescriptionIt: "",
+    heroPrimaryCtaLabel: "",
+    heroPrimaryCtaLabelIt: "",
+    heroPrimaryCtaHref: "",
+    heroSecondaryCtaLabel: "",
+    heroSecondaryCtaLabelIt: "",
+    heroSecondaryCtaHref: "",
+    manifestoQuote: "",
+    manifestoQuoteIt: "",
+    brandCaption: "",
+    brandCaptionIt: "",
+
     productsHeading: "Featured Products",
+    purchaseArtworkLabel: "Purchase artwork",
+    purchaseArtworkLabelIt: "Acquista l'opera",
     featuredProductId: "",
     radiusScale: "3xl",
     displayFont: "space-grotesk",
@@ -113,9 +136,11 @@ export default function Settings() {
     // --- NEW: Nostr & Lightning ---
     nostrNpub: "",
     nostrNip05: "",
+    nostrAdditionalNip05Identities: [],
     nostrRelays: ["wss://relay.damus.io", "wss://nos.lol"],
     nostrDefaultHashtags: "#shop #lightning #bitcoin",
     nostrCommentsEnabled: true,
+    homepageThoughtsEnabled: false,
     nostrBlockedPubkeys: [],
     lightningAddress: "",
 
@@ -362,8 +387,49 @@ export default function Settings() {
         shippingOverrides: normalizedOverrides
       });
       const { nostrBlockedHashtags: _dropBlockedHashtags, ...stateWithoutBlockedHashtags } = s;
+
+      const normalizedNip05Aliases = (
+        s.nostrAdditionalNip05Identities || []
+      ).map(row => ({
+        name: String(row.name || "").split("@")[0].trim().toLowerCase(),
+        npub: String(row.npub || "").trim()
+      })).filter(row => row.name || row.npub);
+
+      const nip05Names = new Set([
+        String(s.nostrNip05 || "").split("@")[0].trim().toLowerCase()
+      ]);
+
+      if (normalizedNip05Aliases.length > 25) {
+        throw new Error(t(
+          "Massimo 25 identità NIP-05 aggiuntive.",
+          "Maximum 25 additional NIP-05 identities."
+        ));
+      }
+
+      for (const row of normalizedNip05Aliases) {
+        if (
+          !/^[a-z0-9._-]{1,64}$/.test(row.name) ||
+          !/^(?:npub1[023456789acdefghjklmnpqrstuvwxyz]{58}|[a-fA-F0-9]{64})$/.test(row.npub)
+        ) {
+          throw new Error(t(
+            "Nome NIP-05 o chiave pubblica non validi.",
+            "Invalid NIP-05 name or public key."
+          ));
+        }
+
+        if (nip05Names.has(row.name)) {
+          throw new Error(t(
+            "Nome NIP-05 duplicato: ",
+            "Duplicate NIP-05 name: "
+          ) + row.name);
+        }
+
+        nip05Names.add(row.name);
+      }
+
       const payload = {
         ...stateWithoutBlockedHashtags,
+        nostrAdditionalNip05Identities: normalizedNip05Aliases,
         // ensure relays are serialized correctly (server accepts string/array)
         nostrRelays: Array.isArray(s.nostrRelays)
           ? s.nostrRelays
@@ -428,23 +494,71 @@ export default function Settings() {
         />
 
         <div>
-          <label className="block text-sm text-white/70 mb-1">
-            {t("Opera in evidenza", "Featured artwork")}
+          <label className="block text-sm text-white/70 mb-2">
+            {t("Opere selezionate", "Selected artwork")}
           </label>
-          <select
-            className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.featuredProductId || ""}
-            onChange={(e) => setS((prev) => ({ ...prev, featuredProductId: e.target.value }))}
-          >
-            <option value="">{t("Nessuna opera selezionata", "No featured artwork")}</option>
-            {featuredProducts.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {(p.title || p.name || `#${p.id}`)}{p.available ? "" : ` — ${t("Venduto", "Sold")}`}
-              </option>
-            ))}
-          </select>
+
+          {["featuredProductId", "featuredProductId2"].map((field, index) => {
+            const otherField = index === 0
+              ? "featuredProductId2"
+              : "featuredProductId";
+
+            const current = String(s[field] || "");
+
+            const choices = featuredProducts.filter((p) =>
+              p.available &&
+              p.artworkStatus === "for_sale" &&
+              String(p.id) !== String(s[otherField] || "")
+            );
+
+            return (
+              <div key={field} className="mb-3">
+                <label
+                  htmlFor={field}
+                  className="block text-xs text-white/60 mb-1"
+                >
+                  {t("Opera", "Artwork")} {index + 1}
+                </label>
+
+                <select
+                  id={field}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={current}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setS((prev) => {
+                      if (value && value === String(prev[otherField] || "")) {
+                        return prev;
+                      }
+                      return { ...prev, [field]: value };
+                    });
+                  }}
+                >
+                  <option value="">
+                    {t("Nessuna opera selezionata", "No featured artwork")}
+                  </option>
+
+                  {current && !choices.some((p) => String(p.id) === current) && (
+                    <option value={current} disabled>
+                      {t("Selezione non disponibile", "Selection unavailable")}
+                    </option>
+                  )}
+
+                  {choices.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.title || p.name || p.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+
           <p className="mt-1 text-xs text-white/60">
-            {t("L’opera rimane anche nella galleria normale. Se venduta, resta visibile ma non acquistabile.", "The artwork remains in the regular gallery too. If sold, it stays visible but cannot be purchased.")}
+            {t(
+              "Puoi selezionare una o due opere. Rimangono anche nella galleria. Le opere non più acquistabili vengono escluse automaticamente dalla selezione pubblica.",
+              "Choose one or two artworks. They remain in the gallery. Artworks no longer available for purchase are automatically excluded from the public selection."
+            )}
           </p>
         </div>
 
@@ -456,6 +570,203 @@ export default function Settings() {
           onChange={(e) => setS({ ...s, heroLine: e.target.value })}
         />
 
+        <div className="mt-5 border-t border-white/10 pt-5">
+          <h3 className="mb-3 text-sm font-semibold text-white">
+            {t("Masthead della homepage", "Homepage masthead")}
+          </h3>
+          <p className="mb-4 text-xs text-white/55">
+            {t("Ogni campo è indipendente. I campi vuoti non vengono mostrati.", "Each field is independent. Empty fields are not displayed.")}
+          </p>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Sopratitolo (EN)", "Eyebrow (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroEyebrow || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroEyebrow: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Sopratitolo (IT)", "Eyebrow (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroEyebrowIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroEyebrowIt: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Titolo principale (EN)", "Main title (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroTitleLine || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroTitleLine: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Titolo principale (IT)", "Main title (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroTitleLineIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroTitleLineIt: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Accento titolo (EN)", "Title accent (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroTitleAccent || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroTitleAccent: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Accento titolo (IT)", "Title accent (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroTitleAccentIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroTitleAccentIt: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Descrizione (EN)", "Description (EN)") }</label>
+            <textarea
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroDescription || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroDescription: e.target.value }))}
+              rows="3"
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Descrizione (IT)", "Description (IT)") }</label>
+            <textarea
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroDescriptionIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroDescriptionIt: e.target.value }))}
+              rows="3"
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA principale (EN)", "Primary CTA label (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroPrimaryCtaLabel || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaLabel: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA principale (IT)", "Primary CTA label (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroPrimaryCtaLabelIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaLabelIt: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Destinazione CTA principale", "Primary CTA destination") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroPrimaryCtaHref || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaHref: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA secondaria (EN)", "Secondary CTA label (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroSecondaryCtaLabel || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaLabel: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA secondaria (IT)", "Secondary CTA label (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroSecondaryCtaLabelIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaLabelIt: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Destinazione CTA secondaria", "Secondary CTA destination") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.heroSecondaryCtaHref || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaHref: e.target.value }))}
+
+            />
+          </div>
+          <label className="flex items-center gap-3 mb-4">
+            <input
+              type="checkbox"
+              checked={s.manifestoEnabled !== false}
+              onChange={(e) => setS(prev => ({
+                ...prev,
+                manifestoEnabled: e.target.checked
+              }))}
+            />
+            {t("Mostra manifesto nella homepage", "Show manifesto on homepage")}
+          </label>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Citazione manifesto (EN)", "Manifesto quote (EN)") }</label>
+            <textarea
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.manifestoQuote || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, manifestoQuote: e.target.value }))}
+              rows="3"
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Citazione manifesto (IT)", "Manifesto quote (IT)") }</label>
+            <textarea
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.manifestoQuoteIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, manifestoQuoteIt: e.target.value }))}
+              rows="3"
+            />
+          </div>
+          {[
+            ["manifestoSignature", "Firma manifesto (EN)", "Manifesto signature (EN)"],
+            ["manifestoSignatureIt", "Firma manifesto (IT)", "Manifesto signature (IT)"]
+          ].map(([key, it, en]) => (
+            <label key={key} className="block mb-3">
+              <span className="block mb-1 text-sm text-white/70">{t(it, en)}</span>
+              <input
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={s[key] ?? "ISOLABELLART"}
+                onChange={e => setS(prev => ({
+                  ...prev,
+                  [key]: e.target.value
+                }))}
+              />
+            </label>
+          ))}
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Didascalia logo (EN)", "Logo caption (EN)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.brandCaption || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, brandCaption: e.target.value }))}
+
+            />
+          </div>
+          <div className="mb-3">
+            <label className="mb-1 block text-sm text-white/70">{t("Didascalia logo (IT)", "Logo caption (IT)") }</label>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.brandCaptionIt || ""}
+              onChange={(e) => setS((prev) => ({ ...prev, brandCaptionIt: e.target.value }))}
+
+            />
+          </div>
+        </div>
         {/* Card corner radius scale */}
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
@@ -562,6 +873,112 @@ export default function Settings() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Logo dimensions */}
+      <div className="mt-6 space-y-5 rounded-xl border border-white/10 p-4">
+        <h3 className="text-sm font-semibold">
+          {t("Dimensioni del logo", "Logo dimensions")}
+        </h3>
+
+        <p className="text-xs text-white/60">
+          {t(
+            "Consigliato: PNG trasparente, circa 800 × 400 px per un logo 2:1. Le proporzioni originali vengono mantenute.",
+            "Recommended: transparent PNG, approximately 800 × 400 px for a 2:1 logo. Original proportions are preserved."
+          )}
+        </p>
+
+        {[
+          {
+            key: "logoWidthDesktop",
+            label: t("Desktop", "Desktop"),
+            min: 120, max: 300, fallback: 220
+          },
+          {
+            key: "logoWidthMobile",
+            label: t("Smartphone", "Mobile"),
+            min: 80, max: 220, fallback: 160
+          }
+        ].map(({ key, label, min, max, fallback }) => {
+          const width = Math.max(min, Math.min(max, Number(s[key]) || fallback));
+          return (
+            <div key={key} className="space-y-3">
+              <label className="block text-sm">
+                <span className="flex justify-between">
+                  <span>{label}</span>
+                  <span>{width} px</span>
+                </span>
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={10}
+                  value={width}
+                  onChange={(e) => setS(prev => ({
+                    ...prev, [key]: Number(e.target.value)
+                  }))}
+                  className="mt-2 w-full accent-[#B8734F]"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  {
+                    theme: "Light",
+                    bg: "#F5F0E6",
+                    color: "#292B2A",
+                    logo: s.logoLight || s.logo || s.logoDark
+                  },
+                  {
+                    theme: "Dark",
+                    bg: "#171918",
+                    color: "#F1EADF",
+                    logo: s.logoDark || s.logo || s.logoLight
+                  }
+                ].map(({ theme, bg, color, logo }) => (
+                  <div
+                    key={theme}
+                    className="min-w-0 rounded-lg p-4"
+                    style={{ background: bg, color }}
+                  >
+                    <div className="mb-3 text-xs opacity-70">
+                      {theme}
+                    </div>
+                    {logo ? (
+                      <img
+                        src={logo}
+                        alt={s.storeName || "Logo"}
+                        style={{
+                          width: width + "px",
+                          maxWidth: "100%",
+                          height: "auto",
+                          objectFit: "contain",
+                          margin: "0 auto"
+                        }}
+                      />
+                    ) : (
+                      <div className="text-center">
+                        {s.storeName || "Bancarella"}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          className="rounded-xl border border-white/10 px-4 py-2 text-sm"
+          onClick={() => setS(prev => ({
+            ...prev,
+            logoWidthDesktop: 220,
+            logoWidthMobile: 160
+          }))}
+        >
+          {t("Ripristina dimensioni predefinite", "Restore default dimensions")}
+        </button>
       </div>
 
       {/* Favicon */}
@@ -818,6 +1235,105 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* --- ARTWORK PURCHASE LABELS --- */}
+      <div className="mt-8">
+        <div className="text-lg font-semibold mb-2">
+          {t("Dipinti — Pulsante di acquisto", "Paintings — Purchase button")}
+        </div>
+
+        <p className="text-sm text-white/60 mb-4">
+          {t(
+            "Personalizza il testo del pulsante nelle due lingue. Non cambia il funzionamento del carrello.",
+            "Customize the button text in both languages. This does not change how the cart works."
+          )}
+        </p>
+
+        <div className="grid lg:grid-cols-2 gap-6">
+          {[
+            ["purchaseArtworkLabelIt", "Italiano", "Acquista l'opera"],
+            ["purchaseArtworkLabel", "English", "Purchase artwork"]
+          ].map(([key, lang, fallback]) => (
+            <div key={key} className="space-y-3 min-w-0">
+              <label className="block">
+                <span className="block mb-1 text-sm text-white/70">
+                  {lang}
+                </span>
+                <input
+                  type="text"
+                  maxLength={60}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s[key] ?? fallback}
+                  placeholder={fallback}
+                  onChange={e => setS(prev => ({
+                    ...prev,
+                    [key]: e.target.value
+                  }))}
+                />
+              </label>
+
+              <div className="text-xs text-white/50 text-right">
+                {(s[key] ?? fallback).length}/60
+              </div>
+
+              <div className="text-xs text-white/60">
+                {t("Anteprima", "Preview")}
+              </div>
+
+              <div
+                className="p-4"
+                style={{ background: "#F5F0E6" }}
+              >
+                <div
+                  className="flex items-center justify-center gap-3 px-4 py-3 text-center"
+                  style={{
+                    background: "#292B2A",
+                    color: "#F5F0E6",
+                    fontSize: 13,
+                    letterSpacing: ".06em",
+                    overflowWrap: "anywhere"
+                  }}
+                >
+                  <span className="min-w-0">
+                    {s[key]?.trim() || fallback}
+                  </span>
+                  <svg
+                    width="16" height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    aria-hidden="true"
+                    className="shrink-0"
+                  >
+                    <path d="M5 7h14l2 14H3L5 7Z"/>
+                    <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="mt-4 px-4 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+          onClick={() => setS(prev => ({
+            ...prev,
+            purchaseArtworkLabel: "Purchase artwork",
+            purchaseArtworkLabelIt: "Acquista l'opera"
+          }))}
+        >
+          {t("Ripristina testi predefiniti", "Restore default labels")}
+        </button>
+
+        <p className="mt-2 text-xs text-white/50">
+          {t(
+            "Salva le impostazioni per pubblicare le modifiche.",
+            "Save settings to publish your changes."
+          )}
+        </p>
+      </div>
+
       {/* --- ABOUT --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">{t("Sezione “About”", "“About” section")}</div>
@@ -828,12 +1344,183 @@ export default function Settings() {
             value={s.aboutTitle}
             onChange={(e) => setS({ ...s, aboutTitle: e.target.value })}
           />
-          <MarkdownEditor
+          <div className="grid gap-4">
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Titolo italiano", "Italian title")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutTitleIt ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutTitleIt: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Sopratitolo inglese", "English eyebrow")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutEyebrow ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutEyebrow: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Sopratitolo italiano", "Italian eyebrow")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutEyebrowIt ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutEyebrowIt: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Introduzione inglese", "English introduction")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutIntro ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutIntro: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Introduzione italiana", "Italian introduction")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutIntroIt ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutIntroIt: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Titolo biografia inglese", "English biography heading")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutNoteHeading ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutNoteHeading: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Titolo biografia italiano", "Italian biography heading")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.aboutNoteHeadingIt ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, aboutNoteHeadingIt: e.target.value }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Nota finale italiana", "Italian closing note")}</span>
+                <input
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={s.contactNoteIt ?? ""}
+                  maxLength={1000}
+                  onChange={(e) => setS(prev => ({ ...prev, contactNoteIt: e.target.value }))}
+                />
+              </label>
+
+              <div className="grid gap-2">
+                <div className="font-semibold">
+                  {t("Biografia inglese", "English biography")}
+                </div>
+                <MarkdownEditor
             value={s.aboutBody}
             onChange={(val) => setS({ ...s, aboutBody: val })}
             placeholder={t("Testo lungo o Markdown semplice", "Long text or simple Markdown")}
-            showPreview={false}
+            showPreview={true}
           />
+              </div>
+
+              <div className="grid gap-2">
+                <div className="font-semibold">
+                  {t("Biografia italiana", "Italian biography")}
+                </div>
+                <MarkdownEditor
+                  value={s.aboutBodyIt ?? ""}
+                  onChange={(val) => setS(prev => ({ ...prev, aboutBodyIt: val }))}
+                  placeholder={t("Scrivi la biografia italiana", "Write the Italian biography")}
+                  showPreview={true}
+                />
+              </div>
+            </div>
+
+          <div className="grid gap-3 mt-4">
+            <div className="font-semibold">
+              {t("Fotografia homepage", "Homepage photograph")}
+            </div>
+            <p className="text-sm text-white/60">
+              {t(
+                "Testi sovrapposti alla fotografia dell’atelier nella homepage.",
+                "Text displayed over the atelier photograph on the homepage."
+              )}
+            </p>
+            <div className="grid gap-3 md:grid-cols-2">
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Didascalia inglese", "English caption")}</span>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
+                  maxLength={100}
+                  value={s.heroPhotoCaption ?? "In the atelier · Genoa"}
+                  onChange={(e) => setS(prev => ({
+                    ...prev,
+                    heroPhotoCaption: e.target.value
+                  }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Didascalia italiana", "Italian caption")}</span>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
+                  maxLength={100}
+                  value={s.heroPhotoCaptionIt ?? "Nell’atelier · Genova"}
+                  onChange={(e) => setS(prev => ({
+                    ...prev,
+                    heroPhotoCaptionIt: e.target.value
+                  }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Firma inglese", "English signature")}</span>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
+                  maxLength={100}
+                  value={s.heroPhotoSignature ?? "ISOLABELLART"}
+                  onChange={(e) => setS(prev => ({
+                    ...prev,
+                    heroPhotoSignature: e.target.value
+                  }))}
+                />
+              </label>
+
+              <label className="grid gap-1">
+                <span className="text-sm">{t("Firma italiana", "Italian signature")}</span>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
+                  maxLength={100}
+                  value={s.heroPhotoSignatureIt ?? "ISOLABELLART"}
+                  onChange={(e) => setS(prev => ({
+                    ...prev,
+                    heroPhotoSignatureIt: e.target.value
+                  }))}
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="flex items-center gap-3">
             <label className="px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
               {t("Carica foto About", "Upload About photo")}
@@ -871,40 +1558,61 @@ export default function Settings() {
 
       {/* --- SHIPPING BULLETS --- */}
       <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">{t("Blocchetto Spedizioni", "Shipping block")}</div>
-        <input
-          className="mb-2 w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t("Titolo", "Title")}
-          value={s.shippingTitle}
-          onChange={(e) =>
-            setS({ ...s, shippingTitle: e.target.value })
-          }
-        />
-        <div className="grid sm:grid-cols-3 gap-3">
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.shippingBullet1}
-            onChange={(e) =>
-              setS({ ...s, shippingBullet1: e.target.value })
-            }
-            placeholder={t("Punto 1", "Bullet 1")}
-          />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.shippingBullet2}
-            onChange={(e) =>
-              setS({ ...s, shippingBullet2: e.target.value })
-            }
-            placeholder={t("Punto 2", "Bullet 2")}
-          />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.shippingBullet3}
-            onChange={(e) =>
-              setS({ ...s, shippingBullet3: e.target.value })
-            }
-            placeholder={t("Punto 3", "Bullet 3")}
-          />
+        <div className="text-lg font-semibold mb-2">
+          {t("Spedizioni — testi homepage", "Shipping — homepage content")}
+        </div>
+
+        <p className="text-sm text-white/60 mb-4">
+          {t(
+            "Questi testi non modificano le tariffe di spedizione.",
+            "These texts do not change shipping rates."
+          )}
+        </p>
+
+        <div className="grid lg:grid-cols-2 gap-6">
+          {["en", "it"].map(lang => {
+            const suffix = lang === "it" ? "It" : "";
+            const fields = [
+              ["shippingEyebrow", "Sopratitolo", "Eyebrow"],
+              ["shippingTitle", "Titolo", "Title"],
+              ...[1, 2, 3].flatMap(n => [
+                ["shippingStepTitle" + n, "Titolo " + n, "Heading " + n],
+                ["shippingBullet" + n, "Testo " + n, "Text " + n]
+              ])
+            ];
+
+            return (
+              <div key={lang} className="space-y-3">
+                <div className="font-semibold">
+                  {lang === "it" ? "Italiano" : "English"}
+                </div>
+
+                {fields.map(([base, it, en]) => {
+                  const key = base + suffix;
+                  const multiline = base.startsWith("shippingBullet");
+                  const props = {
+                    className: "w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10",
+                    value: s[key] ?? "",
+                    onChange: e => setS(prev => ({
+                      ...prev,
+                      [key]: e.target.value
+                    }))
+                  };
+
+                  return (
+                    <label key={key} className="block">
+                      <span className="block mb-1 text-sm text-white/70">
+                        {t(it, en)}
+                      </span>
+                      {multiline
+                        ? <textarea {...props} rows={3} />
+                        : <input {...props} />}
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -921,12 +1629,100 @@ export default function Settings() {
             setS({ ...s, commissionTitle: e.target.value })
           }
         />
-        <MarkdownEditor
+        <div className="grid gap-4 mb-4">
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Titolo italiano", "Italian title")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionTitleIt ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionTitleIt: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Sopratitolo inglese", "English eyebrow")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionEyebrow ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionEyebrow: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Sopratitolo italiano", "Italian eyebrow")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionEyebrowIt ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionEyebrowIt: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Introduzione inglese", "English introduction")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionIntro ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionIntro: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Introduzione italiana", "Italian introduction")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionIntroIt ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionIntroIt: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Pulsante invio inglese", "English submit button")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionFormButton ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionFormButton: e.target.value }))}
+            />
+          </label>
+
+          <label className="grid gap-1">
+            <span className="text-sm">{t("Pulsante invio italiano", "Italian submit button")}</span>
+            <input
+              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+              value={s.commissionFormButtonIt ?? ""}
+              maxLength={1000}
+              onChange={(e) => setS(prev => ({ ...prev, commissionFormButtonIt: e.target.value }))}
+            />
+          </label>
+          <div className="grid gap-2">
+            <div className="font-semibold">
+              {t("Testo inglese", "English content")}
+            </div>
+            <MarkdownEditor
           value={s.commissionBody || ""}
           onChange={(val) => setS({ ...s, commissionBody: val })}
           placeholder={t("Testo delle commissioni: puoi usare Markdown", "Commission text: Markdown supported")}
-          showPreview={false}
+          showPreview={true}
         />
+          </div>
+          <div className="grid gap-2">
+            <div className="font-semibold">
+              {t("Testo italiano", "Italian content")}
+            </div>
+            <MarkdownEditor
+              value={s.commissionBodyIt ?? ""}
+              onChange={(val) => setS(prev => ({ ...prev, commissionBodyIt: val }))}
+              placeholder={t("Testo delle commissioni", "Commission content")}
+              showPreview={true}
+            />
+          </div>
+        </div>
         <div className="grid sm:grid-cols-2 gap-3">
           <input
             className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
@@ -1180,6 +1976,23 @@ export default function Settings() {
             />
             <span>{t("Enable Nostr comments", "Enable Nostr comments")}</span>
           </label>
+          <label className="inline-flex items-start gap-2 text-sm text-white/80">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 rounded border-slate-700 bg-slate-900"
+              checked={s.homepageThoughtsEnabled === true}
+              onChange={(e) => setS({ ...s, homepageThoughtsEnabled: e.target.checked })}
+            />
+            <span>
+              {t("Show Your thoughts! on homepage", "Mostra I tuoi pensieri! in homepage")}
+              <span className="block mt-1 text-xs opacity-60">
+                {t(
+                  "Independent homepage visibility. Artwork comments remain unchanged.",
+                  "Visibilità indipendente della homepage. I commenti delle opere restano invariati."
+                )}
+              </span>
+            </span>
+          </label>
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
             placeholder="Shop npub (public identity)"
@@ -1192,6 +2005,84 @@ export default function Settings() {
             value={s.nostrNip05 || ""}
             onChange={(e) => setS({ ...s, nostrNip05: e.target.value })}
           />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <span className="font-medium">
+                {t("Identità NIP-05 aggiuntive", "Additional NIP-05 identities")}
+              </span>
+              <button
+                type="button"
+                disabled={(s.nostrAdditionalNip05Identities || []).length >= 25}
+                className="px-3 py-2 rounded-xl ring-1 ring-white/10 disabled:opacity-50"
+                onClick={() => setS(prev => ({
+                  ...prev,
+                  nostrAdditionalNip05Identities: [
+                    ...(prev.nostrAdditionalNip05Identities || []),
+                    { name: "", npub: "" }
+                  ]
+                }))}
+              >
+                + {t("Aggiungi identità", "Add identity")}
+              </button>
+            </div>
+
+            <p className="text-sm opacity-70">
+              {t(
+                "Associa altri nomi NIP-05 a chiavi pubbliche Nostr. Massimo 25 identità.",
+                "Associate additional NIP-05 names with Nostr public keys. Maximum 25 identities."
+              )}
+            </p>
+
+            {(s.nostrAdditionalNip05Identities || []).map((identity, index) => (
+              <div key={index} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+                <input
+                  className="min-w-0 px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
+                  aria-label={t("Nome NIP-05", "NIP-05 name")}
+                  placeholder="name"
+                  value={identity.name || ""}
+                  onChange={e => {
+                    const value = e.target.value;
+                    setS(prev => ({
+                      ...prev,
+                      nostrAdditionalNip05Identities:
+                        prev.nostrAdditionalNip05Identities.map((row, i) =>
+                          i === index ? { ...row, name: value } : row
+                        )
+                    }));
+                  }}
+                />
+                <input
+                  className="min-w-0 px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
+                  aria-label={t("Chiave pubblica", "Public key")}
+                  placeholder="npub1... / hex"
+                  value={identity.npub || ""}
+                  onChange={e => {
+                    const value = e.target.value;
+                    setS(prev => ({
+                      ...prev,
+                      nostrAdditionalNip05Identities:
+                        prev.nostrAdditionalNip05Identities.map((row, i) =>
+                          i === index ? { ...row, npub: value } : row
+                        )
+                    }));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="px-3 py-2 rounded-xl ring-1 ring-white/10"
+                  onClick={() => setS(prev => ({
+                    ...prev,
+                    nostrAdditionalNip05Identities:
+                      prev.nostrAdditionalNip05Identities.filter((_, i) => i !== index)
+                  }))}
+                >
+                  {t("Rimuovi", "Remove")}
+                </button>
+              </div>
+            ))}
+          </div>
+
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
             placeholder='Relays (JSON array or CSV), e.g. ["wss://relay.damus.io","wss://nos.lol"]'

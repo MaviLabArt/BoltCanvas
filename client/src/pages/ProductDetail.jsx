@@ -1,3 +1,4 @@
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
@@ -8,7 +9,11 @@ import { motion, useReducedMotion, AnimatePresence } from "framer-motion";
 import { normalizeShippingZones } from "../utils/shipping.js";
 import ProductComments from "../components/ProductComments.jsx";
 
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+
 export default function ProductDetail() {
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
   const { id } = useParams();
   const [p, setP] = useState(null);
   const [active, setActive] = useState(0);
@@ -19,10 +24,12 @@ export default function ProductDetail() {
   // Always call hooks - never behind conditionals
   const reduce = useReducedMotion();
   const [lightbox, setLightbox] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(1);
-  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
-  const zoomSteps = [1, 2.4, 3.4];
-  const [isMobile, setIsMobile] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const lightboxStageRef = React.useRef(null);
+  const dragPanRef = React.useRef(null);
+  const touchTapRef = React.useRef(null);
+  const lastTouchTapRef = React.useRef(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const productUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -33,16 +40,6 @@ export default function ProductDetail() {
       return "";
     }
   }, [id]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const check = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
 
   // Determine if we have in-app history; otherwise fallback to home on "Back"
   useEffect(() => {
@@ -92,15 +89,15 @@ export default function ProductDetail() {
   const artworkStatus = p?.artworkStatus || "unclassified";
   const isForSale = artworkStatus === "for_sale" && !!p?.available;
   const statusLabels = {
-    sold: "SOLD",
-    gifted: "GIFTED",
-    personal_collection: "PERSONAL COLLECTION",
-    unclassified: "UNCLASSIFIED",
-    for_sale: "FOR SALE"
+    sold: tx("Sold", "Venduto"),
+    gifted: tx("Gifted", "Donato"),
+    personal_collection: tx("Personal collection", "Collezione personale"),
+    unclassified: tx("Unclassified", "Non classificato"),
+    for_sale: tx("Available", "Disponibile")
   };
   const statusLabel = artworkStatus === "for_sale" && !p?.available
-    ? "NOT AVAILABLE"
-    : (statusLabels[artworkStatus] || "UNCLASSIFIED");
+    ? tx("Not available", "Non disponibile")
+    : (statusLabels[artworkStatus] || tx("Unclassified", "Non classificato"));
 
   const stockLabel = useMemo(() => {
     if (!p?.available) return "";
@@ -125,27 +122,57 @@ export default function ProductDetail() {
     return () => window.removeEventListener("keydown", onKey);
   }, [lightbox, mainImgsLen]);
 
-  // Reset zoom when closing lightbox or switching image
+
   useEffect(() => {
-    if (!lightbox) setZoomLevel(1);
-  }, [lightbox, active]);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    dragPanRef.current = null;
+    touchTapRef.current = null;
+    lastTouchTapRef.current = null;
+  }, [lightbox, active, id]);
 
-  const cycleZoom = () => {
-    if (isMobile) {
-      // On mobile: simple toggle between fit and max zoom
-      setZoomLevel((prev) => (prev > 1 ? 1 : zoomSteps[zoomSteps.length - 1]));
-      return;
+  const startPan = (event) => {
+    if (event.pointerType === "touch") touchTapRef.current = { x: event.clientX, y: event.clientY, moved: false };
+    if (zoom > 1) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      dragPanRef.current = { x: event.clientX, y: event.clientY };
     }
-    const idx = zoomSteps.findIndex((z) => z === zoomLevel);
-    const next = zoomSteps[(idx + 1) % zoomSteps.length];
-    setZoomLevel(next);
   };
-
-  const maxZoom = zoomSteps[zoomSteps.length - 1];
-  const isMaxZoom = zoomLevel >= maxZoom;
-  const zoomCursor = zoomLevel >= maxZoom ? "zoom-out" : "zoom-in";
-  const zoomLabel = `${zoomLevel.toFixed(1).replace(/\\.0$/, "")}x`;
-
+  const movePan = (event) => {
+    if (touchTapRef.current && Math.hypot(event.clientX - touchTapRef.current.x, event.clientY - touchTapRef.current.y) > 8) touchTapRef.current.moved = true;
+    if (!dragPanRef.current || !lightboxStageRef.current) return;
+    const dx = event.clientX - dragPanRef.current.x;
+    const dy = event.clientY - dragPanRef.current.y;
+    dragPanRef.current = { x: event.clientX, y: event.clientY };
+    const stage = lightboxStageRef.current;
+    const maxX = Math.max(0, (stage.clientWidth * (zoom - 1)) / 2);
+    const maxY = Math.max(0, (stage.clientHeight * (zoom - 1)) / 2);
+    setPan((current) => ({ x: Math.max(-maxX, Math.min(maxX, current.x + dx)), y: Math.max(-maxY, Math.min(maxY, current.y + dy)) }));
+  };
+  const stopPan = (event) => {
+    if (event.pointerType === "touch" && touchTapRef.current && !touchTapRef.current.moved) {
+      const now = Date.now();
+      const previous = lastTouchTapRef.current;
+      const current = touchTapRef.current;
+      if (previous && now - previous.time < 340 && Math.hypot(current.x - previous.x, current.y - previous.y) < 48) {
+        changeZoom(zoom >= 4 ? 1 : Math.min(4, zoom + 0.5));
+        lastTouchTapRef.current = null;
+      } else {
+        lastTouchTapRef.current = { x: current.x, y: current.y, time: now };
+      }
+    } else if (event.pointerType === "touch") {
+      lastTouchTapRef.current = null;
+    }
+    touchTapRef.current = null;
+    dragPanRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const changeZoom = (next) => {
+    const value = Math.max(1, Math.min(4, next));
+    setZoom(value);
+    if (value === 1) setPan({ x: 0, y: 0 });
+  };
   // Early return is fine now - all hooks above have already run this render
   if (!p) return null;
   const handleBack = () => {
@@ -184,39 +211,59 @@ export default function ProductDetail() {
   const mainImageAbsolute = hasImages ? mainImgsAbs[Math.max(0, Math.min(active, mainImgsAbs.length - 1))] || mainImgsAbs[0] : "";
 
   return (
-    <section className="product-detail-page pt-6">
+    <section className="product-detail-page subpage">
       <div className="mb-4">
         <button
-          className="px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10"
+          className="text-action"
           onClick={handleBack}
         >
-          ← Back
+          {tx("← Back", "← Indietro")}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div>
-          <div className="rounded-3xl overflow-hidden aspect-square">
-            {hasImages && mainImgsAbs[active] ? (
+      <div className="artwork-detail-v2">
+        <div className="artwork-detail-v2__media">
+          <div className="bc-detail-image-frame">
+            {hasImages && mainImageAbsolute ? (
+              <button
+                type="button"
+                className="artwork-detail-v2__image-button"
+                aria-label={tx("Enlarge artwork", "Ingrandisci il dipinto")}
+                onClick={() => {
+                  setZoom(1);
+                  setLightbox(true);
+                }}
+              >
               <motion.img
-                key={mainImgsAbs[active]}
-                src={mainImgsAbs[active]}
+                key={mainImageAbsolute}
+                src={mainImageAbsolute}
                 alt={p.title}
-                className="w-full h-full object-contain bg-transparent cursor-zoom-in"
+                className="artwork-detail-v2__image"
                 loading="eager"
                 decoding="async"
                 initial={reduce ? false : { opacity: 0.78, scale: 0.992 }}
                 animate={reduce ? {} : { opacity: 1, scale: 1 }}
                 whileHover={reduce ? undefined : { scale: 1.012 }}
                 transition={reduce ? { duration: 0 } : { duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-                onClick={() => setLightbox(true)}
               />
+              </button>
             ) : (
-              <div className="w-full h-full grid place-items-center text-white/40">
-                No image
+              <div className="art-no-image">
+                {tx("No image", "Immagine non disponibile")}
               </div>
             )}
           </div>
+          {hasImages && (
+            <div className="artwork-detail-v2__caption">
+              <svg width="15" height="15" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                strokeWidth="1.7" aria-hidden="true">
+                <circle cx="10" cy="10" r="6"/>
+                <path d="m15 15 5 5M7 10h6M10 7v6"/>
+              </svg>
+              <span>{tx("Click to zoom", "Clicca per ingrandire")}</span>
+            </div>
+          )}
           {thumbImgsAbs.length > 1 && (
             <div className="mt-3 grid grid-cols-5 gap-3">
               {thumbImgsAbs.map((src, i) => (
@@ -238,28 +285,29 @@ export default function ProductDetail() {
             </div>
           )}
         </div>
-        <div>
+        <div className="artwork-detail-v2__content">
+          <span className="eyebrow">ISOLABELLART</span>
           <motion.h1
             key={p.id}
             initial={reduce ? false : { opacity: 0, y: 8 }}
             animate={reduce ? {} : { opacity: 1, y: 0 }}
             transition={reduce ? { duration: 0 } : { duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-            className="text-2xl font-semibold"
+            className="bc-detail-title"
           >
             {p.title}
           </motion.h1>
-          {p.subtitle && <div className="mt-1 text-white/70">{p.subtitle}</div>}
+          {p.subtitle && <div className="bc-detail-subtitle">{p.subtitle}</div>}
           {isForSale && (
-            <div className="mt-4 flex items-center gap-3">
-              <span className="text-xs uppercase tracking-[0.25em] text-white/50">Price</span>
+            <div className="artwork-detail-v2__price">
+
               <motion.span
                   initial={reduce ? false : { opacity: 0, y: 7, scale: 0.985 }}
                   animate={reduce ? {} : { opacity: 1, y: 0, scale: 1 }}
                   transition={reduce ? { duration: 0 } : { duration: 0.46, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-                  className="inline-flex items-baseline gap-1 rounded-2xl bg-indigo-500/15 px-4 py-2 text-3xl font-semibold text-indigo-100"
+                  className="bc-detail-price-value"
                 >
                 {formatSats(p.priceSats)}
-                <span className="text-sm font-medium text-indigo-200/80">sats</span>
+                <span className="bc-detail-price-unit">sats</span>
               </motion.span>
             </div>
           )}
@@ -269,27 +317,38 @@ export default function ProductDetail() {
             </div>
           )}
           {!isForSale && (
-            <div className="mt-2 inline-block px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide bg-[#292B2A] ring-1 ring-[#B8734F]/60 text-[#F5F0E6]">
+            <div className={`art-badge production-status detail-status ${
+                artworkStatus === "sold" ? "sold" : "archived"
+              }`}>
               {statusLabel}
             </div>
           )}
           {dimText && (
-            <div className="mt-3 text-sm text-white/70">Dimensions: {dimText}</div>
+            <div className="bc-detail-dimensions">{tx("Dimensions:", "Dimensioni:")} {dimText}</div>
           )}
 
-          <p className="mt-6 whitespace-pre-wrap text-white/80">
+          <p className="bc-detail-description whitespace-pre-wrap">
             {p.longDescription || p.description}
           </p>
 
           <div className="mt-8 flex flex-col gap-2">
             <button
-              className="product-add-to-cart px-4 py-3 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:opacity-50 w-max"
+              className="product-add-to-cart button-dark full-button"
               disabled={!isForSale}
               onClick={() => {
                 add(p, 1);
               }}
             >
-              Make it yours!
+              {tx(
+                remoteSettings?.purchaseArtworkLabel?.trim() || "Purchase artwork",
+                remoteSettings?.purchaseArtworkLabelIt?.trim() || "Acquista l'opera"
+              )}
+              <svg width="16" height="16" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                strokeWidth="1.6" aria-hidden="true">
+                <path d="M5 7h14l2 14H3L5 7Z"/>
+                <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
+              </svg>
             </button>
             {stockLabel && (
               <div className="w-full flex justify-start">
@@ -302,100 +361,9 @@ export default function ProductDetail() {
         </div>
       </div>
 
-      <ProductComments productId={p.id} />
+      {!PREVIEW_MODE && <ProductComments productId={p.id} />}
 
-      {/* Lightbox */}
-      <AnimatePresence>
-        {lightbox && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            initial={reduce ? false : { opacity: 0 }}
-            animate={reduce ? {} : { opacity: 1 }}
-            exit={reduce ? {} : { opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
-            onClick={() => setLightbox(false)}
-          >
-            <div
-              className="w-[95vw] h-[90vh] max-w-6xl overflow-hidden rounded-2xl bg-black/30 flex items-center justify-center"
-              onClick={(e) => {
-                e.stopPropagation();
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = ((e.clientX - rect.left) / rect.width) * 100;
-                const y = ((e.clientY - rect.top) / rect.height) * 100;
-                setZoomOrigin({ x, y });
-                cycleZoom();
-              }}
-              onPointerMove={(e) => {
-                if (zoomLevel <= 1) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = ((e.clientX - rect.left) / rect.width) * 100;
-                const y = ((e.clientY - rect.top) / rect.height) * 100;
-                setZoomOrigin({ x, y });
-              }}
-              onPointerLeave={(e) => {
-                // On desktop, reset zoom when leaving; on touch, keep it
-                if (e.pointerType === "mouse" || e.pointerType === "pen" || !e.pointerType) {
-                  setZoomLevel(1);
-                }
-              }}
-            >
-              <img
-                src={mainImgs[active]}
-                alt={p.title}
-                className="max-h-full max-w-full object-contain transition-transform duration-150 ease-out"
-                style={
-                  zoomLevel > 1
-                    ? {
-                        transform: `scale(${zoomLevel})`,
-                        transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
-                        cursor: zoomCursor
-                      }
-                    : { cursor: zoomCursor }
-                }
-                draggable={false}
-              />
-              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/60 text-xs text-white/80 ring-1 ring-white/10 backdrop-blur-sm zoom-indicator-pill">
-                {zoomLabel}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/60 text-xs text-white/80 ring-1 ring-white/10 backdrop-blur-sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                setLightbox(false);
-              }}
-              aria-label="Close image viewer"
-            >
-              ×
-            </button>
-            {/* Prev/Next (desktop) */}
-            {mainImgsLen > 1 && (
-              <>
-                <button
-                  className="hidden md:flex absolute left-4 top-1/2 -translate-y-1/2 px-3 py-2 rounded-xl bg-white/10 ring-1 ring-white/20 lightbox-arrow"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActive((a) => Math.max(0, a - 1));
-                  }}
-                >
-                  ←
-                </button>
-                <button
-                  className="hidden md:flex absolute right-4 top-1/2 -translate-y-1/2 px-3 py-2 rounded-xl bg-white/10 ring-1 ring-white/20 lightbox-arrow"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActive((a) => Math.min(mainImgsLen - 1, a + 1));
-                  }}
-                >
-                  →
-                </button>
-              </>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AnimatePresence>{lightbox && mainImageAbsolute && <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label={`Zoomed view of ${p.title}`} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setLightbox(false)}><button className="lightbox-close" onClick={()=>setLightbox(false)} aria-label="Close image"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div className="lightbox-toolbar" onClick={e=>e.stopPropagation()}><button onClick={()=>changeZoom(zoom-.25)} aria-label="Zoom out" disabled={zoom<=1}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m2 5 5 5"/></svg></button><span>{Math.round(zoom*100)}%</span><button onClick={()=>changeZoom(zoom+.25)} aria-label="Zoom in" disabled={zoom>=4}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m-3-3v6m5 2 5 5"/></svg></button><button onClick={()=>changeZoom(1)} aria-label="Reset zoom"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6M3 5v7h7"/></svg></button></div><div className="lightbox-stage" ref={lightboxStageRef} onClick={e=>e.stopPropagation()} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan} onPointerCancel={stopPan} onWheel={e=>{e.preventDefault();changeZoom(zoom+(e.deltaY<0?.15:-.15));}}><img src={mainImageAbsolute} alt={`Enlarged ${p.title}`} style={{transform:"translate("+pan.x+"px, "+pan.y+"px) scale("+zoom+")"}} draggable="false"/></div><p>{tx("Zoom with + / − or the wheel, then drag to explore every area · Esc to close","Su smartphone e tablet: doppio tap per ingrandire, trascina col pollice · Esc per chiudere")}</p></motion.div>}</AnimatePresence>
     </section>
   );
 }

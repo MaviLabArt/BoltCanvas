@@ -1,4 +1,5 @@
 import React from "react";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../store/cart.jsx";
 import { formatSats } from "../utils/format.js";
@@ -7,6 +8,8 @@ import { absoluteApiUrl } from "../services/api.js";
 export default function Cart() {
   const { items, remove, updateQty, subtotal } = useCart();
   const nav = useNavigate();
+  const { language } = useStorefrontLanguage();
+  const tx = (en, it) => language === "it" ? it : en;
 
   const handleChange = (id, next, max) => {
     const safeMax = Number.isFinite(max) && max > 0 ? max : undefined;
@@ -15,23 +18,31 @@ export default function Cart() {
   };
 
   return (
-    <section className="pt-8">
+    <section className="subpage bc-cart-page">
       <div className="mb-4">
         <button
-          className="px-3 py-2 rounded-xl bg-slate-900 ring-1 ring-white/10"
+          className="back-link"
           onClick={() => nav(-1)}
         >
-          ← Back
+          ← {tx("Back", "Indietro")}
         </button>
       </div>
-      <h1 className="text-2xl font-semibold mb-4">Your Cart</h1>
+      <span className="eyebrow">
+        {tx("Your selection", "La tua selezione")}
+      </span>
+      <h1 className="page-title">
+        {tx("Your Cart", "Il tuo carrello")}
+      </h1>
       {items.length === 0 ? (
-        <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
-          Cart is empty. <Link to="/" className="underline">Go shopping</Link>.
+        <div className="empty-cart">
+          {tx("Your selection is waiting.", "La tua selezione ti aspetta.")}{" "}
+          <Link to="/gallery" className="text-action">
+            {tx("Browse paintings", "Sfoglia i dipinti")} →
+          </Link>
         </div>
       ) : (
         <>
-          <div className="grid gap-4">
+          <div className="cart-list">
             {items.map(it => {
               const img = absoluteApiUrl(
                 it.product.previewImage ||
@@ -47,64 +58,66 @@ export default function Cart() {
               const lineTotal = it.product.priceSats * it.qty;
               const showQtyControls = !it.product.isUnique && (maxQty === undefined || maxQty > 1);
               return (
-                <div key={it.product.id} className="rounded-2xl p-4 bg-slate-900 ring-1 ring-white/10 flex gap-4 items-center">
-                  <div className="w-24 h-16 rounded-xl overflow-hidden bg-slate-800 ring-1 ring-white/10">
+                <div key={it.product.id} className="cart-row">
+                  <div className="bc-cart-image">
                     {img ? (
-                      <img src={img} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      <img src={img} alt="" className="w-full h-full object-contain" loading="lazy" />
                     ) : (
-                      <div className="w-full h-full grid place-items-center text-white/50 text-sm">Item</div>
+                      <div className="bc-cart-placeholder">{tx("Artwork", "Opera")}</div>
                     )}
                   </div>
-                  <div className="flex-1">
-                    <div className="font-medium">{it.product.title}</div>
-                    <div className="text-white/70">{formatSats(it.product.priceSats)} sats</div>
+                  <div className="bc-cart-description">
+                    <strong>{it.product.title}</strong>
+                    <small>{formatSats(it.product.priceSats)} sats</small>
                     {showQtyControls ? (
-                      <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-slate-950 px-3 py-1 ring-1 ring-white/10 text-sm">
+                      <div className="bc-cart-quantity">
                         <button
-                          className="h-7 w-7 grid place-items-center rounded-full bg-slate-800 text-white"
+                          className="bc-cart-quantity-button"
                           onClick={() => handleChange(it.product.id, it.qty - 1, maxQty)}
-                          aria-label="Decrease quantity"
+                          aria-label={tx("Decrease quantity", "Diminuisci quantità")}
                           disabled={it.qty <= 1}
                         >
                           −
                         </button>
                         <span className="min-w-[2ch] text-center">{it.qty}</span>
                         <button
-                          className="h-7 w-7 grid place-items-center rounded-full bg-slate-800 text-white"
+                          className="bc-cart-quantity-button"
                           onClick={() => handleChange(it.product.id, it.qty + 1, maxQty)}
-                          aria-label="Increase quantity"
+                          aria-label={tx("Increase quantity", "Aumenta quantità")}
                           disabled={maxQty !== undefined && it.qty >= maxQty}
                         >
                           +
                         </button>
                         {maxQty !== undefined && (
-                          <span className="text-xs text-white/50">
-                            {maxQty === 1 ? "One available" : `Max ${maxQty}`}
+                          <span className="bc-cart-muted">
+                            {maxQty === 1 ? tx("One available", "Uno disponibile") : `Max ${maxQty}`}
                           </span>
                         )}
                       </div>
                     ) : (
-                      <div className="mt-2 text-xs text-white/60">Unique item</div>
+                      <small>{it.product.isUnique ? tx("Unique artwork", "Opera unica") : tx("Quantity", "Quantità") + ": " + it.qty}</small>
                     )}
                   </div>
-                  <div className="text-right text-sm text-white/70">
-                    <div>Qty: {it.qty}</div>
+                  <div className="bc-cart-line-total">
+                    <div>{tx("Qty", "Qtà")}: {it.qty}</div>
                     <div className="font-semibold">{formatSats(lineTotal)} sats</div>
                   </div>
-                  <button className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10" onClick={()=>remove(it.product.id)}>
-                    Remove
+                  <button className="bc-cart-remove" onClick={()=>remove(it.product.id)}>
+                    {tx("Remove", "Rimuovi")}
                   </button>
                 </div>
               );
             })}
           </div>
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-white/70">Subtotal</div>
+          <div className="bc-cart-subtotal">
+            <span>{tx("Subtotal", "Subtotale")}</span>
             <div className="font-medium">{formatSats(subtotal())} sats</div>
           </div>
-          <div className="mt-6 text-right">
-            <button className="px-4 py-3 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500"
-              onClick={()=>nav("/checkout")}>Checkout</button>
+          <div className="bc-cart-actions">
+            <button className="button-dark"
+              onClick={()=>nav("/checkout")}>
+                {tx("Continue to checkout", "Procedi al checkout")} →
+              </button>
           </div>
         </>
       )}

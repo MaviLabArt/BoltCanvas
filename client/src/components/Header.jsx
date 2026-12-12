@@ -7,14 +7,18 @@ import { useSettings } from "../store/settings.jsx";
 import { loadNip19 } from "../utils/loadNip19.js";
 import { fetchProfilesForEvents } from "../nostr/profiles.js";
 import { useNostr } from "../providers/NostrProvider.jsx";
+import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
-export default function Header() {
+const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+
+export default function Header({ theme, setTheme }) {
   const nav = useNavigate();
   const loc = useLocation();
   const { count } = useCart();
   const { pubkey: nostrPk, startLogin, logout } = useNostr();
 
   const { settings: rawSettings } = useSettings();
+  const { language, setLanguage } = useStorefrontLanguage();
   const baseTitle = typeof document !== "undefined" ? document.title : "";
   const s = {
     storeName: "",
@@ -195,7 +199,7 @@ export default function Header() {
     prevCountRef.current = count;
     if (count > previous) {
       setFlashCart(true);
-      const t = setTimeout(() => setFlashCart(false), 1400);
+      const t = setTimeout(() => setFlashCart(false), 2200);
       return () => clearTimeout(t);
     }
   }, [count]);
@@ -268,6 +272,8 @@ export default function Header() {
   }, [s.themeChoice, s.themeTokens]);
 
   useEffect(() => {
+    // Preview: non interrogare gli ordini.
+    if (PREVIEW_MODE) return;
     // Show "Orders" only if there is at least one order for this session (or linked nostr)
     api.get("/orders/mine")
       .then(r => {
@@ -354,281 +360,270 @@ export default function Header() {
 
   return (
     <>
-      <header className="site-header-accent-gradient sticky top-0 z-20 text-[#F5F0E6] backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            {/* Left: Home button (logo only; hidden on detail/cart/checkout/orders) */}
-            {hideHomeButton ? (
-              <div className="h-8 w-8" />
-            ) : (
-              <button
-                onClick={() => nav("/")}
-                className="site-nav-control site-nav-copper-control site-nav-home-control site-nav-gold-hover text-left flex items-center justify-center h-10 w-10 rounded-xl bg-[#292B2A] ring-1 ring-[#B8734F]/35 hover:ring-[#B8734F]/70 transition"
-                title="Home"
-                aria-label="Home"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-6 w-6 text-[#F5F0E6]"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M4.5 11.5 12 4l7.5 7.5" />
-                  <path d="M6.5 10.5v8a1 1 0 0 0 1 1H10a1 1 0 0 0 1-1v-4h2v4a1 1 0 0 0 1 1h2.5a1 1 0 0 0 1-1v-8" />
-                </svg>
-              </button>
-            )}
+      <BancarellaHeader
+        theme={theme}
+        setTheme={setTheme}
+        language={language}
+        setLanguage={setLanguage}
+        settings={s}
+        pathname={loc.pathname}
+        count={count}
+        flashCart={flashCart}
+        hasOrders={hasOrders}
+        nostrPk={nostrPk}
+        nostrProfile={nostrProfile}
+        npubShort={npubShort}
+        isOwner={isOwner}
+        signIn={signInWithNostr}
+        signOut={signOutNostr}
+      />
 
-            {/* Right controls */}
-            <div className="flex items-center gap-2 sm:gap-3">
-              {/* About removed from header */}
+    </>
+  );
+}
 
-              <Link
-                to="/gallery"
-                className="site-nav-control site-nav-copper-control site-nav-gold-hover inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-3 rounded-xl bg-[#292B2A] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#B8734F]"
-                title="Gallery"
-              >
-                Gallery
-              </Link>
 
-              {hasOrders && (
-                <Link
-                  to="/orders"
-                  className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-3 rounded-xl bg-[#292B2A] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#B8734F]"
-                  title="My Orders"
-                >
-                  Orders
-                </Link>
-              )}
+function BancarellaHeader({
+  theme, setTheme,
+  language, setLanguage, settings, pathname,
+  count, flashCart, hasOrders, nostrPk,
+  nostrProfile, npubShort, isOwner, signIn, signOut
+}) {
+  const routerNavigate = useNavigate();
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [accountOpen, setAccountOpen] = React.useState(false);
+  const [progress, setProgress] = React.useState(1);
 
-              <Link
-                to="/cart"
-                className={`site-nav-control site-nav-copper-control site-nav-gold-hover relative inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-3 rounded-xl bg-[#292B2A] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#B8734F] transition-transform duration-300 ease-out ${
-                  flashCart
-                    ? "scale-110 ring-2 ring-[#B8734F] shadow-[0_8px_30px_rgba(184,115,79,0.35)]"
-                    : ""
-                }`}
-                title="Cart"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-5 w-5 text-current"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="9" cy="21" r="1" />
-                  <circle cx="19" cy="21" r="1" />
-                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-                </svg>
-                <span className="ml-1">{count}</span>
-                {flashCart && (
-                  <span
-                    className="pointer-events-none absolute -top-1.5 -right-1.5 inline-flex h-4 w-4 rounded-full bg-[#C4815E]/90 animate-ping"
-                    aria-hidden
-                  />
-                )}
-              </Link>
 
-              {/* Nostr auth (desktop) */}
-              {nostrPk ? (
-                <div
-                  className="relative hidden lg:block"
-                  data-nostr-account-menu
-                  onMouseEnter={openNostrMenu}
-                  onMouseLeave={scheduleNostrMenuClose}
-                  onFocus={openNostrMenu}
-                  onBlur={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget)) {
-                      scheduleNostrMenuClose();
-                    }
-                  }}
-                >
-                  <button
-                    onClick={openNostrMenu}
-                    className="site-nav-avatar h-10 w-10 rounded-full overflow-hidden bg-[#292B2A] text-[#F5F0E6] ring-1 ring-[#B8734F]/35 flex items-center justify-center text-xs font-semibold"
-                    title="Account menu"
-                    aria-label="Account menu"
-                    aria-expanded={mobileNostrMenuOpen}
-                  >
-                    {nostrProfile?.picture ? (
-                      <img src={nostrProfile.picture} alt={nostrProfile.name || "avatar"} className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      <span>{(nostrProfile?.name || npubShort || "Hi").slice(0, 2)}</span>
-                    )}
-                  </button>
-                  {mobileNostrMenuOpen && (
-                    <motion.div
-                      initial={reduceMotion ? false : { opacity: 0, y: -5, scale: 0.985 }}
-                      animate={reduceMotion ? {} : { opacity: 1, y: 0, scale: 1 }}
-                      transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
-                      className="absolute right-0 mt-2 w-48 rounded-xl bg-[#292B2A] text-[#F5F0E6] ring-1 ring-[#B8734F]/35 shadow-lg p-3 z-30 origin-top-right"
-                      onMouseEnter={openNostrMenu}
-                      onMouseLeave={scheduleNostrMenuClose}
-                    >
-                      <div className="text-sm font-medium truncate" title={npubFull || nostrPk}>
-                        {nostrProfile?.name || npubShort || "You"}
-                      </div>
-                      {isOwner && (
-                        <Link
-                          to="/admin"
-                          onClick={() => setMobileNostrMenuOpen(false)}
-                          className="site-nav-menu-action mt-2 block w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] text-[#F5F0E6] ring-1 ring-[#B8734F]/35"
-                        >
-                          Amministrazione
-                        </Link>
-                      )}
-                      <button
-                        onClick={() => { setMobileNostrMenuOpen(false); signOutNostr(); }}
-                        className="site-nav-menu-action mt-2 w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] text-[#F5F0E6] ring-1 ring-[#B8734F]/35"
-                      >
-                        Sign out
-                      </button>
-                    </motion.div>
-                  )}
-                </div>
-              ) : (
-                <button
-                  onClick={signInWithNostr}
-                  className="site-nav-control site-nav-login-control hidden lg:inline-flex h-10 items-center px-3 rounded-xl bg-[#642e27] text-[#fff4e6] hover:bg-[#d8b363] hover:text-[#11110f] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#d8b363]"
-                  title="Login with Nostr"
-                >
-                  Login with Nostr
-                </button>
-              )}
 
-              {/* Nostr auth (mobile) */}
-              {/* Mobile: when Orders exists, use compact avatar + popover; else keep default */}
-              {hasOrders ? (
-                nostrPk ? (
-                  <div className="relative lg:hidden" data-nostr-account-menu>
-                    <button
-                      onClick={() => setMobileNostrMenuOpen((v) => !v)}
-                      className="h-10 w-10 rounded-full overflow-hidden bg-[#292B2A] ring-1 ring-[#B8734F]/35 flex items-center justify-center text-xs font-semibold"
-                      title="Account menu"
-                      aria-label="Account menu"
-                    >
-                      {nostrProfile?.picture ? (
-                        <img src={nostrProfile.picture} alt={nostrProfile.name || "avatar"} className="h-full w-full object-cover" loading="lazy" />
-                      ) : (
-                        <span>{(nostrProfile?.name || npubShort || "Hi").slice(0, 2)}</span>
-                      )}
-                    </button>
-                    {mobileNostrMenuOpen && (
-                      <motion.div
-                        initial={reduceMotion ? false : { opacity: 0, y: -5, scale: 0.985 }}
-                        animate={reduceMotion ? {} : { opacity: 1, y: 0, scale: 1 }}
-                        transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
-                        className="absolute right-0 mt-2 w-48 rounded-xl bg-[#292B2A] text-[#F5F0E6] ring-1 ring-[#B8734F]/35 shadow-lg p-3 z-30 origin-top-right"
-                      >
-                        <div className="text-sm font-medium truncate" title={npubFull || nostrPk}>
-                          {nostrProfile?.name || npubShort || "You"}
-                        </div>
-                        {isOwner && (
-                          <Link
-                            to="/admin"
-                            onClick={() => setMobileNostrMenuOpen(false)}
-                            className="mt-2 block w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] ring-1 ring-[#B8734F]/35"
-                          >
-                            Amministrazione
-                          </Link>
-                        )}
-                        <button
-                          onClick={() => { setMobileNostrMenuOpen(false); signOutNostr(); }}
-                          className="mt-2 w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] ring-1 ring-[#B8734F]/35"
-                        >
-                          Sign out
-                        </button>
-                      </motion.div>
-                    )}
-                  </div>
-                ) : (
-                  <button
-                    onClick={signInWithNostr}
-                    className="site-nav-control site-nav-login-control lg:hidden inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-2 rounded-xl bg-[#B8734F] text-[#292B2A] hover:bg-[#C4815E] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#B8734F] text-xs font-medium"
-                    title="Nostr Login"
-                    aria-label="Nostr Login"
-                  >
-                    Nostr Login
-                  </button>
-                )
-              ) : (
-                nostrPk ? (
-                  <div className="relative lg:hidden" data-nostr-account-menu>
-                    <button
-                      onClick={() => setMobileNostrMenuOpen((v) => !v)}
-                      className="h-10 w-10 rounded-full overflow-hidden bg-[#292B2A] ring-1 ring-[#B8734F]/35 flex items-center justify-center text-xs font-semibold"
-                      title="Account menu"
-                      aria-label="Account menu"
-                    >
-                      {nostrProfile?.picture ? (
-                        <img src={nostrProfile.picture} alt={nostrProfile.name || "avatar"} className="h-full w-full object-cover" loading="lazy" />
-                      ) : (
-                        <span>{(nostrProfile?.name || npubShort || "Hi").slice(0, 2)}</span>
-                      )}
-                    </button>
-                    {mobileNostrMenuOpen && (
-                      <motion.div
-                        initial={reduceMotion ? false : { opacity: 0, y: -5, scale: 0.985 }}
-                        animate={reduceMotion ? {} : { opacity: 1, y: 0, scale: 1 }}
-                        transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
-                        className="absolute right-0 mt-2 w-48 rounded-xl bg-[#292B2A] text-[#F5F0E6] ring-1 ring-[#B8734F]/35 shadow-lg p-3 z-30 origin-top-right"
-                      >
-                        <div className="text-sm font-medium truncate" title={npubFull || nostrPk}>
-                          {nostrProfile?.name || npubShort || "You"}
-                        </div>
-                        {isOwner && (
-                          <Link
-                            to="/admin"
-                            onClick={() => setMobileNostrMenuOpen(false)}
-                            className="mt-2 block w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] ring-1 ring-[#B8734F]/35"
-                          >
-                            Amministrazione
-                          </Link>
-                        )}
-                        <button
-                          onClick={() => { setMobileNostrMenuOpen(false); signOutNostr(); }}
-                          className="mt-2 w-full text-left text-xs px-3 py-2 rounded-lg bg-[#3A3C39] ring-1 ring-[#B8734F]/35"
-                        >
-                          Sign out
-                        </button>
-                      </motion.div>
-                    )}
-                  </div>
-                ) : (
-                  <button
-                    onClick={signInWithNostr}
-                    className="lg:hidden inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap px-2 rounded-xl bg-[#B8734F] text-[#292B2A] hover:bg-[#C4815E] ring-1 ring-[#B8734F]/35 focus-visible:ring-2 focus-visible:ring-[#B8734F] text-xs font-medium"
-                    title="Nostr Login"
-                  >
-                    Nostr Login
-                  </button>
-                )
-              )}
-              {/* No admin link here on purpose */}
+  const tx = (en, it) => language === "it" ? it : en;
+
+
+
+  React.useEffect(() => {
+    setMenuOpen(false);
+    setAccountOpen(false);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    const update = () => {
+      const total = document.documentElement.scrollHeight - window.innerHeight;
+      setProgress(total > 0
+        ? Math.max(0, Math.min(1, 1 - window.scrollY / total))
+        : 1);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const close = (event) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setAccountOpen(false);
+      }
+    };
+    const outside = (event) => {
+      if (!event.target.closest(".menu-button, .nav-desktop, .nav-mobile")) setMenuOpen(false);
+      if (!event.target.closest("[data-nostr-account-menu]")) {
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, []);
+
+
+  const activeNav = ({
+    "/": "home",
+    "/gallery": "gallery",
+    "/about": "about",
+    "/commissions": "commissions"
+  })[pathname] || "";
+
+  const navigate = (item) => {
+    setMenuOpen(false);
+    const paths = {
+      home: "/",
+      gallery: "/gallery",
+      search: "/?search=1",
+      about: "/about",
+      commissions: "/commissions",
+      shipping: "/#shipping",
+      testimonials: "/#testimonials",
+      thoughts: "/#thoughts"
+    };
+    if (paths[item]) routerNavigate(paths[item]);
+  };
+
+  const brandLogo =
+    theme === "light" || theme === "enhanced-light"
+      ? (settings.logoLight || settings.logo || settings.logoDark)
+      : (settings.logoDark || settings.logo || settings.logoLight);
+
+  return (
+    <header
+      className="header"
+      style={{
+        "--bc-logo-desktop": Math.max(120, Math.min(300, Number(settings.logoWidthDesktop) || 220)) + "px",
+        "--bc-logo-mobile": Math.max(80, Math.min(220, Number(settings.logoWidthMobile) || 160)) + "px"
+      }}
+    >
+      <Link to="/" className="brand">
+        {brandLogo ? (
+          <img
+            className="brand-logo"
+            src={brandLogo}
+            alt={settings.storeName || "Bancarella"}
+          />
+        ) : (
+          <span className="brand-name">
+            {settings.storeName || "Bancarella"}
+          </span>
+        )}
+        <span className="brand-caption">
+          {tx(
+            settings.brandCaption || "Original oil paintings",
+            settings.brandCaptionIt || "Dipinti ad olio originali"
+          )}
+        </span>
+      </Link>
+
+      <nav className={menuOpen ? "nav nav-desktop open" : "nav nav-desktop"} aria-label={tx("Main navigation","Navigazione principale")}>
+        <div className="primary-nav">
+          {["home", "gallery", "about", "commissions", "search"].map((item) => <button type="button" key={item}
+      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
+      className={(activeNav === item ? "nav-active " : "") + (item === "search" ? "nav-search-item" : "")}
+      onClick={() => navigate(item)}>{item === "home" ? tx("Home","Home") : item === "gallery" ? tx("Paintings","Dipinti") : item === "about" ? tx("About","L’artista") : item === "search" ? (
+      <svg width="24" height="24" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.35-4.35" />
+      </svg>
+    ) : tx("Commissions","Commissioni")}</button>)}
+        </div>
+        <div className="menu-drawer" id="site-menu" aria-label={tx("More navigation and preferences","Altra navigazione e preferenze")}>
+          {["shipping", "testimonials", "thoughts"].filter(
+            item => item !== "thoughts" ||
+              settings?.homepageThoughtsEnabled === true
+          ).map((item) => <button type="button" key={item}
+      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
+      className={(activeNav === item ? "nav-active " : "") + (item === "search" ? "nav-search-item" : "")}
+      onClick={() => navigate(item)}>{item === "shipping" ? tx("How shipping works","Come funziona la spedizione") : item === "testimonials" ? tx("They loved it!","A loro è piaciuto!") : tx("Your thoughts!","I vostri pensieri!")}</button>)}
+          <div className="menu-preferences">
+            <div className="menu-preference-row">
+              <span className="menu-preference-label">{tx("Language","Lingua")}</span>
+              <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}><button className={language==="en"?"active":""} onClick={()=>{setLanguage("en");setMenuOpen(false);}} aria-pressed={language==="en"}>EN</button><button className={language==="it"?"active":""} onClick={()=>{setLanguage("it");setMenuOpen(false);}} aria-pressed={language==="it"}>IT</button></div>
+            </div>
+            <div className="menu-preference-row">
+              <span className="menu-preference-label">{tx("Appearance","Aspetto")}</span>
+              <div className="theme-switch" role="group" aria-label={tx("Choose appearance","Scegli la grafica")}><button className={theme==="dark"?"active":""} onClick={()=>{setTheme("dark");setMenuOpen(false);}} aria-pressed={theme==="dark"}>Dark</button><button className={theme==="light"?"active":""} onClick={()=>{setTheme("light");setMenuOpen(false);}} aria-pressed={theme==="light"}>Light</button></div>
             </div>
           </div>
         </div>
-      </header>
-
-      {/* Home title (only when there is no logo at all) */}
-      {loc.pathname === "/" && !s.logo && !s.logoDark && !s.logoLight && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight">
-            {storeLabel ? (
-              storeLabel
-            ) : (
-              <span className="inline-block h-4 w-16 bg-[#3A3C39] rounded" aria-hidden />
-            )}
-          </h1>
+      </nav>
+      <nav className={menuOpen ? "nav nav-mobile open" : "nav nav-mobile"} aria-label={tx("Main navigation","Navigazione principale")} id="site-menu-mobile">
+        {["home", "gallery", "about", "commissions", "search", "shipping", "testimonials", "thoughts"].filter(
+            item => item !== "thoughts" ||
+              settings?.homepageThoughtsEnabled === true
+          ).map((item) => <button type="button" key={item}
+      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
+      className={(item === "search" ? "nav-search-item " : "") + (activeNav === item ? "nav-active " : "") + (item === "shipping" || item === "testimonials" || item === "thoughts" ? "nav-mobile-section-link" : "")} onClick={() => navigate(item)}>{item === "home" ? tx("Home","Home") : item === "gallery" ? tx("Paintings","Dipinti") : item === "about" ? tx("About","L’artista") : item === "commissions" ? tx("Commissions","Commissioni") : item === "search" ? (
+      <svg width="24" height="24" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.35-4.35" />
+      </svg>
+    ) : item === "shipping" ? tx("How shipping works","Come funziona la spedizione") : item === "testimonials" ? tx("They loved it!","A loro è piaciuto!") : tx("Your thoughts!","I vostri pensieri!")}</button>)}
+        <div className="mobile-menu-controls">
+          <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}><button className={language==="en"?"active":""} onClick={()=>{setLanguage("en");setMenuOpen(false);}} aria-pressed={language==="en"}>EN</button><button className={language==="it"?"active":""} onClick={()=>{setLanguage("it");setMenuOpen(false);}} aria-pressed={language==="it"}>IT</button></div>
+          <div className="theme-switch" role="group" aria-label={tx("Choose appearance","Scegli la grafica")}><button className={theme==="dark"?"active":""} onClick={()=>{setTheme("dark");setMenuOpen(false);}} aria-pressed={theme==="dark"}>Dark</button><button className={theme==="light"?"active":""} onClick={()=>{setTheme("light");setMenuOpen(false);}} aria-pressed={theme==="light"}>Light</button></div>
         </div>
-      )}
-    </>
+      </nav>
+      <div className="header-actions">
+        {nostrPk ? (
+          <div className="bc-account" data-nostr-account-menu>
+            <button type="button"
+              className="bc-account-avatar"
+              aria-label={tx("Account menu", "Menu account")}
+              aria-expanded={accountOpen}
+              onClick={() => {
+                setMenuOpen(false);
+                setAccountOpen(v => !v);
+              }}>
+              {nostrProfile?.picture
+                ? <img src={nostrProfile.picture} alt="" />
+                : <span>{(nostrProfile?.name || npubShort || "Hi").slice(0, 2)}</span>}
+            </button>
+            {accountOpen && (
+              <div className="bc-account-panel">
+                <strong>{nostrProfile?.name || npubShort}</strong>
+                {hasOrders && <Link to="/orders">{tx("My orders", "I miei ordini")}</Link>}
+                {isOwner && <Link to="/admin">{tx("Administration", "Amministrazione")}</Link>}
+                <button type="button" onClick={() => {
+                  setAccountOpen(false);
+                  signOut();
+                }}>{tx("Sign out", "Esci")}</button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button type="button"
+            className="nostr-login-button"
+            disabled={PREVIEW_MODE}
+            onClick={signIn}>
+            {tx("Nostr Login", "Accesso Nostr")}
+          </button>
+        )}
+
+        <Link to="/cart"
+          className={"cart-button" + (flashCart ? " cart-attention" : "")}
+          aria-label={tx("Cart", "Carrello") + ": " + count}
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" strokeWidth="1.6"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 7h14l2 14H3L5 7Z"/>
+            <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
+          </svg>
+          <span>{count}</span>
+        </Link>
+
+          <button type="button" className="menu-button"
+            aria-label={menuOpen
+              ? tx("Close menu", "Chiudi menu")
+              : tx("Open menu", "Apri menu")}
+            aria-expanded={menuOpen}
+            aria-controls="site-menu site-menu-mobile"
+            onClick={() => {
+              setAccountOpen(false);
+              setMenuOpen(v => !v);
+            }}>
+            <svg width="21" height="21" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" strokeWidth="1.6"
+              strokeLinecap="round" aria-hidden="true">
+              {menuOpen
+                ? <path d="M6 6l12 12M18 6L6 18"/>
+                : <path d="M3 6h18M3 12h18M3 18h18"/>}
+            </svg>
+          </button>
+      </div>
+
+      <motion.div className="scroll-progress"
+        style={{ scaleX: progress }} aria-hidden="true" />
+    </header>
   );
 }
