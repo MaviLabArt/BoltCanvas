@@ -1,0 +1,62 @@
+name: Bancarella CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [integration/bancarella-independent]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bancarella-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:run
+      - run: npm run build
+        env:
+          VITE_PREVIEW_MODE: 'false'
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --no-audit --no-fund
+      - name: Run isolated server tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_dir=$(mktemp -d "$RUNNER_TEMP/bancarella-tests-XXXXXXXX")
+          trap 'rm -rf -- "$test_dir"' EXIT
+          touch "$test_dir/test.env"
+          env -i HOME="$HOME" PATH="$PATH" \
+            NODE_ENV=test ENABLE_WEBHOOKS=false \
+            DB_FILE="$test_dir/test.sqlite" \
+            DOTENV_CONFIG_PATH="$test_dir/test.env" \
+            npm test -- --run --no-file-parallelism
