@@ -1,0 +1,51 @@
+name: Dependency security validation
+
+on:
+  push:
+    branches: [security/dependency-hardening]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [client, server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Audit committed lockfile
+        run: |
+          npm audit --package-lock-only --ignore-scripts --audit-level=low
+          npm audit --package-lock-only --omit=dev --ignore-scripts --audit-level=low
+      - name: Install committed lockfile without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build SQLite native dependency
+        if: matrix.project == 'server'
+        run: npm rebuild better-sqlite3 --ignore-scripts=false
+      - name: Client tests and build
+        if: matrix.project == 'client'
+        run: |
+          npm run test:run
+          VITE_PREVIEW_MODE=false npm run build
+      - name: Isolated server tests
+        if: matrix.project == 'server'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_dir=$(mktemp -d "$RUNNER_TEMP/bancarella-tests-XXXXXXXX")
+          trap 'rm -rf -- "$test_dir"' EXIT
+          touch "$test_dir/test.env"
+          env -i HOME="$HOME" PATH="$PATH" NODE_ENV=test ENABLE_WEBHOOKS=false DB_FILE="$test_dir/test.sqlite" DOTENV_CONFIG_PATH="$test_dir/test.env" npm test -- --run --no-file-parallelism

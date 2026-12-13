@@ -6,7 +6,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "nodemon index.js",
+    "dev": "node --watch index.js",
     "start": "node index.js",
     "test": "vitest"
   },
@@ -37,7 +37,6 @@
     "secp256k1": "5.0.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14",
     "supertest": "^7.2.2",
     "vitest": "^5.0.1"
   },
