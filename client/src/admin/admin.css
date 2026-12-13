@@ -808,3 +808,26 @@
 .wordmark .merchant-name[data-custom-font=false] { font-family:"Playfair Display",Georgia,serif; }
 .nostr-compose .rounded-2xl { border-radius:4px!important; }
 .nostr-sheet .nostr-compose pre { font-size:.92rem; line-height:1.55; }
+
+.logo-editor { display:grid; min-width:0; gap:24px; grid-template-columns:minmax(0,1fr); }
+.logo-editor h3 { margin:0 0 10px; font-size:16px; line-height:1.35; font-family:inherit; font-weight:600; }
+.logo-editor p { color:var(--admin-muted); font-size:14px; margin:8px 0 0; line-height:1.45; }
+.logo-editor > p { margin:0; }
+.logo-sample { display:grid; place-items:center; min-height:112px; padding:16px; border:1px solid var(--admin-border); border-radius:4px; background:#171918; color:#f5f0e6; }
+.logo-sample[data-tone=light] { background:#f5f0e6; color:#292b2a; }
+.logo-sample span { font:500 24px/1.25 "Playfair Display",Georgia,serif; overflow-wrap:anywhere; text-align:center; }
+.logo-sample img { max-width:100%; max-height:110px; height:auto; object-fit:contain; }
+.logo-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.logo-editor .logo-actions input[hidden] { display:none!important; }
+.admin-shell .desk .logo-actions button { display:inline-flex; gap:7px; align-items:center; white-space:nowrap; font-size:14px; border:1px solid var(--admin-border); padding:8px 12px; min-height:40px; }
+.admin-shell .desk .logo-actions button:first-of-type { color:var(--admin-text)!important; background:var(--admin-surface-raised)!important; }
+.admin-shell .desk .logo-actions button:first-of-type svg { color:var(--admin-accent); }
+.admin-shell .desk .logo-actions button:nth-of-type(2) { border-color:transparent; color:var(--admin-muted)!important; background:transparent!important; }
+.admin-shell .desk .logo-actions button:hover { border-color:var(--admin-accent); color:var(--admin-accent)!important; }
+.logo-sizes,.logo-icon { border-top:1px solid var(--admin-border); padding-top:20px; }
+.logo-sizes label { font-size:14px; display:grid; grid-template-columns:1fr auto; margin:14px 0; }
+.logo-sizes output { font-variant-numeric:tabular-nums; color:var(--admin-accent); }
+.admin-shell .desk .logo-sizes input[type=range] { grid-column:1/-1; padding:0; border:0; accent-color:var(--admin-accent); cursor:pointer; }
+.logo-icon img { margin-top:12px; object-fit:contain; }
+.admin-shell .desk .logo-sizes button { padding:8px 12px; min-height:40px; font-size:14px; border:1px solid var(--admin-border); }
+.logo-editor .logo-sizes input[type=range] { width:100%; margin-top:8px; }
