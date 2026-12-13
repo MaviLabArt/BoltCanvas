@@ -1060,6 +1060,10 @@ export function allocateNextXpubIndex() {
 }
 
 export const Products = {
+  publicIndex() {
+    return db.prepare("SELECT id, title FROM products WHERE hidden=0 ORDER BY displayOrder DESC, createdAt DESC").all();
+  },
+
   all({ includeImages = false } = {}) {
     const rows = db
       .prepare(`

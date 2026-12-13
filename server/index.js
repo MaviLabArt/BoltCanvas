@@ -1,3 +1,4 @@
+import { discoveryPolicy, publicOrigin, readablePage } from "./discovery.js";
 import { addImageProportions } from "./image-proportions.js";
 import "dotenv/config";
 import { validAtelier, validLink } from "./atelier.js";
@@ -248,6 +249,8 @@ if ((PAYMENT_PROVIDER === "btcpay" || ONCHAIN_PROVIDER === "btcpay") && (!BTCPAY
 // ---------------------------------------------------------------------
 // Core middleware
 // ---------------------------------------------------------------------
+const siteOrigin = publicOrigin(process.env.PUBLIC_SITE_ORIGIN, CORS_ORIGIN);
+discoveryPolicy(app, {preview: PREVIEW_MODE || DEV, origin:siteOrigin, catalog:Products.publicIndex});
 app.use(makeCors(CORS_ORIGIN));
 app.use(express.json({
   limit: "50mb",
@@ -599,16 +602,16 @@ function renderIndexWithMeta(baseHtml, meta) {
 
   let withTitle = html;
   if (/<title>.*<\/title>/i.test(withTitle)) {
-    withTitle = withTitle.replace(/<title>.*?<\/title>/i, `<title>${safeTitle}</title>`);
+    withTitle = withTitle.replace(/<title>.*?<\/title>/i, () => `<title>${safeTitle}</title>`);
   } else if (withTitle.includes("<head")) {
-    withTitle = withTitle.replace("<head>", `<head>\n  <title>${safeTitle}</title>`);
+    withTitle = withTitle.replace("<head>", () => `<head>\n  <title>${safeTitle}</title>`);
   } else {
     withTitle = `<title>${safeTitle}</title>\n${withTitle}`;
   }
 
   const injection = tags.length ? `\n  ${tags.join("\n  ")}\n` : "\n";
   if (withTitle.includes("</head>")) {
-    return withTitle.replace("</head>", `${injection}</head>`);
+    return withTitle.replace("</head>", () => `${injection}</head>`);
   }
   return `${tags.join("\n")}\n${withTitle}`;
 }
@@ -1011,8 +1014,8 @@ function strongEtag(key) {
   return `"${hash}"`;
 }
 
-function setCacheHeaders(res, etag) {
-  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+function setCacheHeaders(res, etag, hidden) {
+  res.setHeader("Cache-Control", hidden ? "private, no-store" : "public, max-age=31536000, immutable");
   res.setHeader("ETag", etag);
 }
 
@@ -1024,7 +1027,10 @@ function imageHandler({ thumb }) {
       const rawIdx = String(req.params.idx ?? "");
       const idx = Number.parseInt(rawIdx, 10);
       const product = Products.get(id, { includeImages: false });
-      if (!product) return res.status(404).json({ error: "Not found" });
+      if (!product || product.hidden) {
+        res.set({"X-Robots-Tag":"noindex", "Cache-Control":"private, no-store"});
+        if (!product || !req.session?.admin || PREVIEW_MODE) return res.status(404).json({error:"Not found"});
+      }
 
       const count = Number(product.imageCount || 0);
       if (!Number.isFinite(idx) || idx < 0 || idx >= count) {
@@ -1039,7 +1045,7 @@ function imageHandler({ thumb }) {
         `v2:${thumb ? "thumb" : "full"}:${idx}:${record.hash || src.length}:${product.id}:${product.createdAt || 0}:${product.imageVersion || ""}`
       );
       if (req.headers["if-none-match"] && req.headers["if-none-match"] === etag) {
-        setCacheHeaders(res, etag);
+        setCacheHeaders(res, etag, product.hidden);
         return res.status(304).end();
       }
 
@@ -1055,7 +1061,7 @@ function imageHandler({ thumb }) {
           .toBuffer())
         : decodeDataUrl(src).buf;
 
-      setCacheHeaders(res, etag);
+      setCacheHeaders(res, etag, product.hidden);
       res.setHeader("Content-Type", mime);
       res.setHeader("Content-Length", out.length);
       res.end(out);
@@ -3120,22 +3126,41 @@ if (!DEV) {
   app.get("/product/:id", (req, res) => {
     const product = Products.get(req.params.id, { includeImages: false });
     const settings = Settings.getPublic();
-    const meta = product && !product.hidden
-      ? buildProductMeta(req, product, settings)
-      : buildDefaultMeta(req, settings);
-    const html = renderIndexWithMeta(cachedIndexHtml, meta);
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=900");
-    res.status(200).send(html);
+    if (!product || product.hidden) {
+      return res.set({"X-Robots-Tag":"noindex","Cache-Control":"no-store"}).status(404).type("html").send(cachedIndexHtml);
+    }
+    const meta = buildProductMeta(req, product, settings);
+    const path = "/product/"+encodeURIComponent(product.id);
+    if (siteOrigin) meta.url=siteOrigin+path;
+    const base=renderIndexWithMeta(cachedIndexHtml,meta);
+    const html=PREVIEW_MODE ? base : readablePage(base, {
+      origin:siteOrigin, path, product, title:product.title, description:meta.description
+    });
+    res.set("Cache-Control","no-cache").type("html").send(html);
   });
 
   // Serve SPA for all other non-API paths with default metadata
   app.get(/^\/(?!api\/).*/, (req, res) => {
-    const meta = buildDefaultMeta(req, Settings.getPublic());
-    const html = renderIndexWithMeta(cachedIndexHtml, meta);
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=180, stale-while-revalidate=600");
-    res.status(200).send(html);
+    const settings = Settings.getPublic();
+    const meta = buildDefaultMeta(req, settings);
+    const pages = new Map([
+      ["/",[settings.storeName,settings.heroDescription || meta.description]],
+      ["/gallery",[settings.productsHeading || "Catalogue",meta.description]],
+      ["/about",[settings.aboutTitle || "About",settings.aboutIntro]],
+      ["/commissions",[settings.commissionTitle || "Commissions",settings.commissionIntro]]
+    ]);
+    const page=pages.get(req.path);
+    if (!page) {
+      return res.set("Cache-Control","private, no-store").type("html").send(cachedIndexHtml);
+    }
+    if (PREVIEW_MODE) {
+      return res.set("Cache-Control","private, no-store").type("html").send(renderIndexWithMeta(cachedIndexHtml,meta));
+    }
+    const [title,description]=page;
+    if (siteOrigin) meta.url=siteOrigin+req.path;
+    const base=renderIndexWithMeta(cachedIndexHtml,{...meta,title,description});
+    const html=readablePage(base,{origin:siteOrigin,path:req.path,title,description,catalog:Products.publicIndex});
+    res.set("Cache-Control","no-cache").type("html").send(html);
   });
 }
 
