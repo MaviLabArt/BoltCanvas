@@ -1,5 +1,6 @@
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
+import { studioTestimonials } from "../nostr/studioTestimonials.js";
 import { useLocation } from "react-router-dom";
 import { settingsChanges } from "./settingsChanges.js";
 import { Editor, LiveView, preferencesList } from "./StudioEditor.jsx";
@@ -65,7 +66,8 @@ function mergeThemeTokens(raw) {
 
 export default function Settings({ preferences=false }) {
   const { t } = useAdminI18n();
-  const { refresh } = useSettings();
+  const { refresh, settings: publicSettings } = useSettings();
+  const studio = import.meta.env.VITE_PREVIEW_MODE === "true" && publicSettings?.studioLocal === true;
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState(null);
   const [featuredProducts, setFeaturedProducts] = useState(null);
@@ -226,6 +228,7 @@ export default function Settings({ preferences=false }) {
     });
   }
   const live = !preferences && import.meta.env.VITE_PREVIEW_MODE === "true";
+  const notes = useMemo(() => studio ? studioTestimonials(s.nostrTestimonials) : null, [studio,s.nostrTestimonials]);
   const validation = useMemo(() => {
     const errors = {
       domesticPrice: "",
@@ -517,6 +520,10 @@ export default function Settings({ preferences=false }) {
         shippingOverrides: normalizedOverrides,
         themeTokens: mergeThemeTokens(s.themeTokens)
       };
+      if (notes?.invalid.length && saved.nostrTestimonials !== s.nostrTestimonials) {
+        setSection("advanced");
+        throw Error(t("Controlla le righe delle testimonianze","Check testimonial lines")+" "+notes.invalid.join(", "));
+      }
       const changes = settingsChanges(saved, s, payload);
       const urls = [...(s.atelier?.menu || []).filter(r=>r.id.startsWith("link")).map(r=>r.href),
         ...[s.atelier?.footerLink, changes.heroPrimaryCtaHref, changes.heroSecondaryCtaHref].filter(Boolean)];
@@ -929,7 +936,8 @@ export default function Settings({ preferences=false }) {
           {t("Testimonianze Nostr", "Nostr Testimonials")}
         </div>
         <div className="mb-3 text-sm text-white/60">
-          {t(
+          {studio ? t("Studio è offline. Con un nevent1 vedrai la scheda in home. Per leggere anche il testo, incolla il JSON firmato della nota pubblica (kind 1).",
+            "Studio is offline. A nevent1 shows a card on the homepage. Paste the signed public note JSON (kind 1) to see its text too.") : t(
             "Inserisci un identificativo nevent1 per riga. Le testimonianze verranno recuperate da Nostr e mostrate nella sezione dedicata della homepage.",
             "Enter one nevent1 identifier per line. Testimonials will be fetched from Nostr and displayed in a dedicated homepage section."
           )}
@@ -938,17 +946,32 @@ export default function Settings({ preferences=false }) {
           rows={5}
           className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10 font-mono text-sm"
           placeholder={"nevent1...\nnevent1..."}
+          onPaste={studio ? e => {
+            const text = e.clipboardData.getData("text").trim();
+            if (!text.startsWith("{")) return;
+            try {
+              const line = JSON.stringify(JSON.parse(text));
+              const field = e.currentTarget;
+              e.preventDefault();
+              setS({...s,nostrTestimonials:field.value.slice(0,field.selectionStart)+line+field.value.slice(field.selectionEnd)});
+            } catch { /* Invalid lines are reported below. */ }
+          } : undefined}
           value={s.nostrTestimonials}
           onChange={(e) =>
             setS({ ...s, nostrTestimonials: e.target.value })
           }
         />
-        <HelpBox>
+        {notes ? <div role="status" className="text-sm">
+          {notes.invalid.length ? t("Righe non valide","Invalid lines")+" "+notes.invalid.join(", ") :
+            t("Schede in anteprima","Preview cards")+" · "+notes.testimonials.length}
+          <p>{t("Una voce per riga. Salva e ricarica la home. Studio non scarica immagini o profili.",
+            "One entry per line. Save and reload the homepage. Studio does not fetch pictures or profiles.")}</p>
+        </div> : <HelpBox>
           {t(
             "Incolla gli identificativi nevent1 originali, non gli URL njump.me. Usa una riga per ogni testimonianza; puoi riordinarle spostando le righe.",
             "Paste the original nevent1 identifiers, not njump.me URLs. Use one line per testimonial; reorder them by moving the lines."
           )}
-        </HelpBox>
+        </HelpBox>}
       </div>
 
       </details>

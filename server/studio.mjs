@@ -1,4 +1,5 @@
 // Local development only. No production environment, checkout, notifications or relay access.
+import { studioTestimonials } from "../client/src/nostr/studioTestimonials.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
@@ -137,7 +138,10 @@ handler = (req, res) => {
     return json({ ...Settings.getPublic(), studioLocal: true, nostrShopPubkey: "", nostrCommentsEnabled: false,
       nostrCommentsReadOnly: true });
   }
-  if (read && path === "/api/public/nostr-testimonials") return json({ testimonials: [] });
+  if (read && path === "/api/public/nostr-testimonials") {
+    res.setHeader("Cache-Control", "no-store");
+    return json({ testimonials: studioTestimonials(Settings.getAll().nostrTestimonials).testimonials });
+  }
   if (read && path === "/api/public/preview-comments-settings") return json({ enabled: false });
   if (!routes.get(req.method)?.test(path)) return reject();
   for (const key of Object.keys(req.headers)) {

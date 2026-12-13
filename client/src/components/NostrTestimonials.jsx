@@ -199,6 +199,7 @@ export default function NostrTestimonials() {
         )}
       >
         {items.map((item) => {
+          const offline = import.meta.env.VITE_PREVIEW_MODE === "true" && item.studio;
           const author = item.author || {};
           const date = formatDate(item.createdAt);
           const timestamp = Number(item.createdAt);
@@ -253,7 +254,9 @@ export default function NostrTestimonials() {
                   overflowWrap: "anywhere"
                 }}
               >
-                {renderContent(item.content, referencedProfiles)}
+                {offline === "reference" ? tx("Reference saved. Studio is offline. Paste the signed public note in Preferences to display the text.",
+                  "Riferimento salvato. Studio è offline. Incolla la nota pubblica firmata in Preferenze per vedere il testo.")
+                  : offline ? item.content : renderContent(item.content, referencedProfiles)}
               </p>
 
               {images.length > 0 ? (
@@ -280,14 +283,16 @@ export default function NostrTestimonials() {
               ) : null}
 
               <div className="mt-auto border-t bc-nostr-border pt-3">
-                <a
+                {offline ? <span className="text-xs bc-nostr-muted">
+                  {offline === "signed" ? tx("Studio · Verified signature","Studio · Firma verificata") : tx("Studio · Preview","Studio · Anteprima")}
+                </span> : <a
                   href={item.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs bc-nostr-muted underline decoration-current/30 underline-offset-4 transition hover:opacity-75"
                 >
                   {tx("Read original on Nostr ↗", "Leggi su Nostr ↗")}
-                </a>
+                </a>}
               </div>
             </article>
           );
