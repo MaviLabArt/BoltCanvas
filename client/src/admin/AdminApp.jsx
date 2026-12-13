@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Routes, Route, useNavigate } from "react-router-dom";
 import Login from "./Login.jsx";
-import Dashboard from "./Dashboard.jsx";
+import Dashboard, { Overview } from "./Dashboard.jsx";
 import Products from "./Products.jsx";
 import Orders from "./Orders.jsx";
 import Settings from "./Settings.jsx";
@@ -48,7 +48,8 @@ export default function AdminApp() {
           <Routes>
             <Route index element={<Login />} />
             <Route path="dashboard" element={<Dashboard />}>
-              <Route index element={<Products />} />
+              <Route index element={<Overview />} />
+              <Route path="products" element={<Products />} />
               <Route path="orders" element={<Orders />} />
               <Route path="pricing" element={<BulkPricing />} />
               <Route path="settings" element={<Settings />} />
