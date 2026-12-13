@@ -465,9 +465,10 @@ export default function Settings() {
   }
 
   return (
-    <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10 max-w-3xl">
-      <div className="text-lg font-semibold">{t("Impostazioni Negozio", "Store Settings")}</div>
+    <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10 max-w-5xl">
+      <div className="text-lg font-semibold">{t("La tua vetrina e preferenze", "Your storefront and preferences")}</div>
 
+      <details open className="admin-settings-section"><summary>{t("Homepage e identità", "Homepage and identity")}</summary>
       <div className="mt-4 grid gap-3">
         <input
           className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
@@ -788,6 +789,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Identità e logo", "Identity and logo")}</summary>
       {/* Logo */}
       <div className="mt-6 flex flex-col gap-3">
         <div className="text-sm text-white/70">
@@ -1014,6 +1017,8 @@ export default function Settings() {
         )}
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Inviti all’azione", "Calls to action")}</summary>
       {/* --- HERO CTA --- */}
       <div className="mt-6 grid sm:grid-cols-2 gap-3">
         <div>
@@ -1042,6 +1047,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Aspetto e tipografia", "Appearance and typography")}</summary>
       {/* --- THEME SELECTOR --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">Tema</div>
@@ -1235,6 +1242,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Etichette acquisto", "Purchase labels")}</summary>
       {/* --- ARTWORK PURCHASE LABELS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1334,6 +1343,8 @@ export default function Settings() {
         </p>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Pagina About", "About page")}</summary>
       {/* --- ABOUT --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">{t("Sezione “About”", "“About” section")}</div>
@@ -1556,6 +1567,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Testi spedizioni", "Shipping content")}</summary>
       {/* --- SHIPPING BULLETS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1616,6 +1629,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Commissioni e contatti", "Commissions and contact")}</summary>
       {/* --- COMMISSION CALLOUT --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1743,6 +1758,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Embed avanzato", "Advanced embed")}</summary>
       {/* --- EMBEDDED CODE --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1765,6 +1782,8 @@ export default function Settings() {
         </HelpBox>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
       {/* --- NOSTR TESTIMONIALS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1793,6 +1812,8 @@ export default function Settings() {
         </HelpBox>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Tariffe spedizione", "Shipping rates")}</summary>
       {/* --- SHIPPING PRESET --- */}
       <div className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
@@ -1963,6 +1984,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Nostr e mance", "Nostr and tips")}</summary>
       {/* --- NOSTR + LIGHTNING --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Nostr & Lightning", "Nostr & Lightning")}</div>
@@ -2132,6 +2155,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Firma email", "Email signature")}</summary>
       {/* --- EMAIL: Signature only (credentials from .env) --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Email", "Email")}</div>
@@ -2152,6 +2177,8 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
+      <details className="admin-settings-section"><summary>{t("Notifiche", "Notifications")}</summary>
       {/* --- NOTIFICATION TEMPLATES --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">
@@ -2322,6 +2349,7 @@ export default function Settings() {
         </div>
       </div>
 
+      </details>
       {message && (
         <div className="mt-4 text-sm text-emerald-400">{message}</div>
       )}
