@@ -269,11 +269,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// prune PENDING > 1 day hourly
-if (!PREVIEW_MODE) setInterval(() => {
-  try { Orders.prunePendingOlderThan(24 * 60 * 60 * 1000, 14 * 24 * 60 * 60 * 1000); } catch {}
-}, 60 * 60 * 1000);
-
 // ---------------------------------------------------------------------
 // ntfy sender
 // ---------------------------------------------------------------------
@@ -2531,11 +2526,16 @@ function resolvePaymentById(id) {
 }
 
 // ---------------------------------------------------------------------
-// Invoice status (polling fallback) - cancels order on EXPIRED
+// Invoice status (polling fallback)
 // ---------------------------------------------------------------------
+function isPaidOrder(order) {
+  return ["PAID", "PREPARATION", "SHIPPED"].includes(String(order?.status || "").toUpperCase());
+}
+
 async function handleInvoiceStatus(req, res) {
   try {
     const orderForHash = Orders.byPaymentHash(req.params.hash);
+    if (isPaidOrder(orderForHash)) return res.json({ status: "PAID" });
     const args =
       PAYMENT_PROVIDER === "blink"
         ? { url: BLINK_GRAPHQL_URL, apiKey: BLINK_API_KEY, paymentHash: req.params.hash }
@@ -2553,6 +2553,7 @@ async function handleInvoiceStatus(req, res) {
           : { paymentHash: req.params.hash };
 
     const status = await invoiceStatus(args);
+    if (isPaidOrder(Orders.byPaymentHash(req.params.hash))) return res.json({ status: "PAID" });
 
     if (status === "PAID") {
       const order = Orders.markPaidByHash(req.params.hash);
@@ -2565,11 +2566,7 @@ async function handleInvoiceStatus(req, res) {
       // Email on PAID
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (status === "EXPIRED") {
-      // Cancel (delete) the pending order as soon as the invoice is not valid anymore
-      const order = Orders.byPaymentHash(req.params.hash);
-      if (order && order.status === "PENDING") {
-        Orders.remove(order.id);
-      }
+      Orders.finishPending(orderForHash?.id, status);
     }
 
     res.json({ status });
@@ -2634,12 +2631,8 @@ async function handleOnchainStatus(req, res) {
       notifyPaidOnce(updated);
       try { await dmOrderUpdate(updated, "PAID"); } catch {}
       try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
-    } else if (mappedStatus === "EXPIRED") {
-      if (order.status === "PENDING") {
-        Orders.remove(order.id);
-      }
-    } else if (mappedStatus === "FAILED") {
-      Orders.setStatus(order.id, "FAILED");
+    } else if (mappedStatus === "EXPIRED" || mappedStatus === "FAILED") {
+      Orders.finishPending(order.id, mappedStatus);
     }
 
     const persistedOrder = Orders.get(order.id);
@@ -2680,8 +2673,7 @@ app.get("/api/payments/:id/status", async (req, res) => {
 });
 
 // ---------------------------------------------------------------------
-/* Provider-agnostic WS → SSE bridge for live status in-browser
-   Also cancels order on EXPIRED even if UI is open.                  */
+// Provider-agnostic WS → SSE bridge for live status in-browser
 // ---------------------------------------------------------------------
 async function handleInvoiceStream(req, res) {
   const paymentHash = req.params.hash;
@@ -2712,6 +2704,11 @@ async function handleInvoiceStream(req, res) {
     paymentRequest: orderForHash?.paymentRequest,
     expiresAt: orderForHash?.lnurlExpiresAt,
     onStatus: async (status) => {
+      if (closed) return;
+      if (isPaidOrder(Orders.byPaymentHash(paymentHash))) {
+        send({ status: "PAID" });
+        return closeAll();
+      }
       send({ status });
 
       if (status === "PAID") {
@@ -2726,11 +2723,7 @@ async function handleInvoiceStream(req, res) {
       }
 
       if (status === "EXPIRED") {
-        // Delete pending order immediately on expiry
-        const order = Orders.byPaymentHash(paymentHash);
-        if (order && order.status === "PENDING") {
-          Orders.remove(order.id);
-        }
+        Orders.finishPending(orderForHash?.id, status);
         closeAll();
       }
     }
@@ -2805,9 +2798,13 @@ async function handleOnchainStream(req, res) {
 
   const handleStatus = async (statusPayload) => {
     if (!statusPayload || closed) return;
+    if (isPersistedPaid()) {
+      send({ status: "PAID" });
+      return closeAll();
+    }
     const mappedStatus = (statusPayload.status || "PENDING").toUpperCase();
     const rawStatus = statusPayload.rawStatus || mappedStatus;
-    if (mappedStatus === currentStatus && mappedStatus !== "CONFIRMED" && mappedStatus !== "PAID") {
+    if (mappedStatus === currentStatus && !["CONFIRMED", "PAID", "EXPIRED", "FAILED"].includes(mappedStatus)) {
       return;
     }
     currentStatus = mappedStatus;
@@ -2824,16 +2821,8 @@ async function handleOnchainStream(req, res) {
       await finalizePaid(payload, rawStatus);
       return;
     }
-    if (mappedStatus === "EXPIRED") {
-      const pending = Orders.bySwapId(swapId);
-      if (pending && pending.status === "PENDING") {
-        Orders.remove(pending.id);
-      }
-      closeAll();
-      return;
-    }
-    if (mappedStatus === "FAILED") {
-      Orders.setStatus(order.id, "FAILED");
+    if (mappedStatus === "EXPIRED" || mappedStatus === "FAILED") {
+      Orders.finishPending(order.id, mappedStatus);
       closeAll();
       return;
     }
@@ -2941,10 +2930,7 @@ app.post(BTCPAY_WEBHOOK_PATH, async (req, res) => {
       try { await dmOrderUpdate(order, "PAID"); } catch {}
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (mapped === "EXPIRED") {
-      const order = Orders.byPaymentHash(invoiceId);
-      if (order && order.status === "PENDING") {
-        Orders.remove(order.id);
-      }
+      Orders.finishPending(Orders.byPaymentHash(invoiceId)?.id, mapped);
     }
 
     res.json({ ok: true });
@@ -3164,15 +3150,13 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
 })();
 
 // ---------------------------------------------------------------------
-// NEW: Background sweeper - keeps PENDING while valid; cancels on EXPIRED
-// Runs periodically so orders are cancelled even if the buyer closes the browser
+// Reconcile pending payments without discarding history.
+// The buyer may close the browser before payment confirmation.
 // ---------------------------------------------------------------------
 if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
   async function sweepPendingInvoices() {
     try {
-      const all = Orders.all();
-      const pending = Array.isArray(all) ? all.filter(o => o.status === "PENDING") : [];
-      for (const o of pending) {
+      for (const o of Orders.pending()) {
         try {
           if (o.paymentMethod === "onchain") {
             const provider = String(
@@ -3197,12 +3181,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
                 try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
                 continue;
               }
-              if (mappedStatus === "EXPIRED") {
-                if (o.status === "PENDING") Orders.remove(o.id);
-                continue;
-              }
-              if (mappedStatus === "FAILED") {
-                Orders.setStatus(o.id, "FAILED");
+              if (mappedStatus === "EXPIRED" || mappedStatus === "FAILED") {
+                Orders.finishPending(o.id, mappedStatus);
                 continue;
               }
             } catch {
@@ -3239,7 +3219,7 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
             try { await dmOrderUpdate(order, "PAID"); } catch {}
             try { await sendOrderStatusEmail(order, "PAID"); } catch {}
           } else if (st === "EXPIRED") {
-            Orders.remove(o.id); // cancel immediately on expiry
+            Orders.finishPending(o.id, st);
           }
         } catch (e) {
           // swallow individual errors to keep the sweeper running

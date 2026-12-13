@@ -1,4 +1,3 @@
-import fs from "fs";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { DB_PATH, freshDb } from "./helpers.js";
@@ -29,7 +28,7 @@ describe("db: orders", () => {
     expect(byHash?.id).toBe(created.id);
   });
 
-  it("prunes stale pending orders", async () => {
+  it("lists old pending orders without deleting them before verification", async () => {
     const { Orders } = await freshDb();
     const old = Orders.create({
       items: [],
@@ -48,8 +47,26 @@ describe("db: orders", () => {
     db.prepare(`UPDATE orders SET createdAt=? WHERE id=?`).run(oldTs, old.id);
     db.close();
 
-    Orders.prunePendingOlderThan(24 * 60 * 60 * 1000); // 1 day
-    const gone = Orders.get(old.id);
-    expect(gone).toBeNull();
+    expect(Orders.all().map(o => o.id)).toContain(old.id);
+    expect(Orders.byPaymentHash("old-hash").status).toBe("PENDING");
+    expect(Orders.markPaidByHash("old-hash").__justPaid).toBe(true);
+    expect(Orders.markPaidByHash("old-hash").__justPaid).toBe(false);
+  });
+
+  it.each(["PAID", "PREPARATION", "SHIPPED"])("protects %s and its transaction metadata", async status => {
+    const { Orders } = await freshDb();
+    const o = Orders.create({
+      items: [], subtotalSats: 100, shippingSats: 0, totalSats: 100,
+      paymentMethod: "onchain", onchainId: "test-payment"
+    });
+    Orders.updateOnchainStatus(o.id, "CONFIRMED", { confirmedReceived: 100, txid: "original" });
+    Orders.setStatus(o.id, status);
+    expect(Orders.finishPending(o.id, "FAILED")).toBe(false);
+    expect(Orders.finishPending(o.id, "EXPIRED")).toBe(false);
+    Orders.updateOnchainStatus(o.id, "EXPIRED", { confirmedReceived: 0, txid: "stale" });
+    expect(Orders.get(o.id)).toMatchObject({
+      status, onchainStatus: "CONFIRMED", onchainConfirmedSats: 100, onchainTxid: "original"
+    });
+    expect(Orders.pending()).toHaveLength(0);
   });
 });

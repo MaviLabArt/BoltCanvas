@@ -2,7 +2,7 @@ name: Bancarella CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, integration/bancarella-independent]
   push:
     branches: [integration/bancarella-independent]
   workflow_dispatch:

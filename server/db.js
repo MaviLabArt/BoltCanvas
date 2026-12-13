@@ -1496,10 +1496,6 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
 
 export const Orders = {
   all() {
-    this.prunePendingOlderThan(
-      24 * 60 * 60 * 1000,          // regular pending TTL (24h)
-      14 * 24 * 60 * 60 * 1000      // Boltz on-chain pending TTL (14 days)
-    );
     return db
       .prepare(`SELECT * FROM orders ORDER BY createdAt DESC`)
       .all()
@@ -1672,7 +1668,7 @@ export const Orders = {
              onchainMempoolSats=?,
              onchainConfirmedSats=?,
              onchainTxid=COALESCE(?, onchainTxid)
-       WHERE id=?`)
+       WHERE id=? AND status NOT IN ('PAID', 'PREPARATION', 'SHIPPED')`)
       .run(
         status ?? current.onchainStatus ?? "",
         Math.max(0, Math.floor(Number(mempool || 0))),
@@ -1723,30 +1719,16 @@ export const Orders = {
   remove(id) {
     db.prepare(`DELETE FROM orders WHERE id=?`).run(id);
   },
-  prunePendingOlderThan(ms, boltzMs) {
-    const cutoffRegular = now() - ms;
-    const cutoffBoltz = now() - (boltzMs ?? ms);
-    // Delete non-Boltz pending older than regular cutoff
-    db.prepare(`
-      DELETE FROM orders
-       WHERE status='PENDING'
-         AND (paymentMethod <> 'onchain' OR (
-           (onchainId IS NULL OR onchainId = '')
-           AND (boltzSwapId IS NULL OR boltzSwapId = '')
-         ))
-         AND createdAt < ?
-    `).run(cutoffRegular);
-    // Delete Boltz on-chain pending older than extended cutoff
-    db.prepare(`
-      DELETE FROM orders
-       WHERE status='PENDING'
-         AND paymentMethod='onchain'
-         AND boltzSwapId IS NOT NULL
-         AND boltzSwapId <> ''
-         AND boltzRefundPubKey IS NOT NULL
-         AND boltzRefundPubKey <> ''
-         AND createdAt < ?
-    `).run(cutoffBoltz);
+  // The provider may reply after a different watcher confirmed payment.
+  // Keep the payment reference for reconciliation and never undo a settlement.
+  finishPending(id, status) {
+    if (!id || !["EXPIRED", "FAILED"].includes(status)) return false;
+    return db.prepare("UPDATE orders SET status=? WHERE id=? AND status='PENDING'")
+      .run(status, id).changes === 1;
+  },
+  pending() {
+    return db.prepare("SELECT * FROM orders WHERE status='PENDING' ORDER BY createdAt DESC")
+      .all().map(normalizeOrderRow);
   },
 };
 
