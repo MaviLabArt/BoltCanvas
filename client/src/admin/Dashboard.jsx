@@ -70,7 +70,10 @@ export default function Dashboard() {
           </div>
 
           <Tab to="/admin/dashboard" end>
-            {t("Prodotti", "Products")}
+            {t("Panoramica", "Overview")}
+          </Tab>
+          <Tab to="/admin/dashboard/products">
+            {t("Catalogo", "Catalogue")}
           </Tab>
           <Tab to="/admin/dashboard/orders">
             {t("Ordini", "Orders")}
@@ -79,7 +82,7 @@ export default function Dashboard() {
             {t("Prezzi", "Pricing")}
           </Tab>
           <Tab to="/admin/dashboard/settings">
-            {t("Impostazioni", "Settings")}
+            {t("Vetrina e preferenze", "Storefront and preferences")}
           </Tab>
         </nav>
 
@@ -97,4 +100,10 @@ function Tab({ to, end = false, children }) {
       {children}
     </NavLink>
   );
+}
+
+export function Overview() {
+ const {t}=useAdminI18n();
+ const items=[["products","Catalogo","Catalogue","Gestisci prodotti e disponibilità","Manage products and availability"],["orders","Ordini","Orders","Consulta gli ordini","Review orders"],["pricing","Prezzi","Pricing","Aggiorna i prezzi","Update prices"],["settings","Vetrina e preferenze","Storefront and preferences","Personalizza il negozio","Customize your shop"]];
+ return <section className="admin-overview"><h2>{t("Il tuo negozio, in un solo luogo.","Your shop, in one place.")}</h2><p>{t("Cosa vuoi fare oggi?","What would you like to do today?")}</p><div className="admin-overview-grid">{items.map(([path,it,en,dit,den])=><Link key={path} to={path} className="admin-overview-link"><strong>{t(it,en)}</strong><span>{t(dit,den)}</span></Link>)}</div></section>;
 }
