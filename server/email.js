@@ -365,7 +365,7 @@ export async function sendCommissionEmail({ name, email, message }) {
     to: recipient,
     replyTo: { address: email },
     subject: "[Bancarella] New commission request",
-    text: `Name: ${name}\\nEmail: ${email}\\n\\n${message}`,
+    text: `Name: ${name}\nEmail: ${email}\n\nMessage:\n${message}`,
     envelope: {
       from: MAIL.envelopeFrom || from,
       to: recipient

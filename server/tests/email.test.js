@@ -131,4 +131,30 @@ describe("email", () => {
     await Promise.all([email.sendOrderStatusEmail(order, "PAID"), email.sendOrderStatusEmail(order, "PAID")]);
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
+  it("formats commission emails with actual line breaks and preserves reply-to", async () => {
+    const email = await loadEmail();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PREVIEW_MODE", "false");
+    vi.stubEnv("SMTP_COMMISSIONS_TO", "owner@example.com");
+    sendMail.mockResolvedValueOnce({ accepted: ["owner@example.com"] });
+
+    try {
+      await email.sendCommissionEmail({
+        name: "Test Visitor",
+        email: "visitor@example.com",
+        message: "First line\nSecond line"
+      });
+
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({
+        from: { name: expect.any(String), address: "shop@example.com" },
+        to: "owner@example.com",
+        replyTo: { address: "visitor@example.com" },
+        text: "Name: Test Visitor\nEmail: visitor@example.com\n\nMessage:\nFirst line\nSecond line"
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
 });
