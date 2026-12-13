@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 
 export default function ArtworkSearch({
-  language,
+  language, hint,
   query,
   onQueryChange,
   results,
@@ -48,7 +48,7 @@ export default function ArtworkSearch({
             type="search"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={tx(
+            placeholder={hint || tx(
               "Type an artwork name…",
               "Scrivi il titolo di un dipinto…"
             )}

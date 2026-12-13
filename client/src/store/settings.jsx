@@ -6,9 +6,10 @@ import React, {
   useMemo,
   useState
 } from "react";
+import { inFrame } from "./atelier.js";
 import api from "../services/api.js";
 
-const SettingsContext = createContext({
+export const SettingsContext = createContext({
   settings: null,
   loading: true,
   error: null,
@@ -85,6 +86,17 @@ function persistCachedSettings(val) {
 }
 
 export function SettingsProvider({ children }) {
+  const [draft, setDraft] = useState(null);
+  useEffect(() => {
+    if (!inFrame) return;
+    const receive = event => {
+      if (event.origin === location.origin && event.source === window.parent &&
+          event.data?.type === "atelier-draft") setDraft(event.data);
+    };
+    window.addEventListener("message", receive);
+    window.parent.postMessage({ type: "atelier-ready" }, location.origin);
+    return () => window.removeEventListener("message", receive);
+  }, []);
   const initialCacheRaw = loadCachedSettings();
   const mergeThemeTokens = useCallback((raw) => {
     const base = { ...DEFAULT_THEME_TOKENS };
@@ -124,8 +136,8 @@ export function SettingsProvider({ children }) {
   }, [load]);
 
   useEffect(() => {
-    applySelectedFonts(settings?.displayFont, settings?.bodyFont);
-  }, [settings?.displayFont, settings?.bodyFont]);
+    applySelectedFonts(draft?.changes.displayFont || settings?.displayFont, draft?.changes.bodyFont || settings?.bodyFont);
+  }, [draft?.changes.displayFont, draft?.changes.bodyFont, settings?.displayFont, settings?.bodyFont]);
 
   useEffect(() => {
     try {
@@ -178,14 +190,22 @@ export function SettingsProvider({ children }) {
     }
   }, [settings?.favicon]);
 
+  const visible = useMemo(() => {
+    if (!draft || !settings) return settings;
+    const result = { ...settings };
+    for (const key of Object.keys(settings)) {
+      if (Object.hasOwn(draft.changes, key)) result[key] = draft.changes[key];
+    }
+    return { ...result, embedCode: "" };
+  }, [draft, settings]);
   const value = useMemo(
     () => ({
-      settings,
+      settings: visible, draft,
       loading,
       error,
       refresh: load
     }),
-    [settings, loading, error, load]
+    [visible, draft, loading, error, load]
   );
 
   return (

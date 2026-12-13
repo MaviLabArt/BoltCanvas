@@ -104,7 +104,7 @@ if (!existing) {
 // Expose only selected routes, retaining Express authentication and session checks.
 const { app } = await import("./index.js");
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
   ["POST", /^\/api\/admin\/(?:login|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
@@ -129,7 +129,7 @@ handler = (req, res) => {
       ((!read || req.headers.origin !== undefined) && req.headers.origin !== origin) ||
       (req.headers["sec-fetch-site"] === "cross-site" && !landing)) return reject();
   res.setHeader("Content-Security-Policy",
-    "connect-src 'self' ws://127.0.0.1:8080; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'");
+    "connect-src 'self' ws://127.0.0.1:8080; frame-src 'self'; frame-ancestors " + (req.url === "/?atelierPreview=1" ? "'self'" : "'none'") + "; form-action 'self'; base-uri 'self'; object-src 'none'");
   const path = req.url.split("?")[0];
   if (!path.startsWith("/api/")) return read ? dev.middlewares(req, res) : reject();
   const json = data => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));

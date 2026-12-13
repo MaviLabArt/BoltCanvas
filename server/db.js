@@ -1873,6 +1873,11 @@ export const OrderStatusEmails = {
 };
 
 export const Settings = {
+  overview() {
+    return db.prepare(`SELECT
+      (SELECT count(*) FROM products WHERE hidden=0 AND artworkStatus='for_sale' AND available=1) AS products,
+      (SELECT count(*) FROM orders WHERE status IN ('PAID','PREPARATION')) AS orders`).get();
+  },
   nextRescueIndex() {
     const cur = Number(sGet.get("boltzRescueNextIndex")?.value ?? 0);
     const next = cur + 1;
@@ -1887,6 +1892,8 @@ export const Settings = {
       return !["false", "0", "off", "no"].includes(raw);
     })();
     return {
+      coverPhoto: map.coverPhoto || "",
+      atelier: safeParseJSON(map.atelier, {}),
       storeName: map.storeName || "Your Shop Name",
       contactNote: map.contactNote || "",
       logo: map.logo || "",
@@ -2037,6 +2044,8 @@ export const Settings = {
       nostrCommentsEnabled = !["false", "0", "off", "no"].includes(raw);
     }
     return {
+      coverPhoto: full.coverPhoto,
+      atelier: full.atelier,
       storeName: full.storeName,
       contactNote: full.contactNote,
       logo: full.logo,
@@ -2144,7 +2153,7 @@ export const Settings = {
     };
   },
   setAll({
-    storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
+    coverPhoto, atelier, storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
     heroEyebrow, heroEyebrowIt, heroTitleLine, heroTitleLineIt, heroTitleAccent, heroTitleAccentIt, heroDescription, heroDescriptionIt, heroPrimaryCtaLabel, heroPrimaryCtaLabelIt, heroPrimaryCtaHref, heroSecondaryCtaLabel, heroSecondaryCtaLabelIt, heroSecondaryCtaHref, manifestoQuote, manifestoQuoteIt, brandCaption, brandCaptionIt, radiusScale,
     displayFont, bodyFont,
     aboutTitle, aboutBody, aboutImage, aboutTitleIt, aboutEyebrow, aboutEyebrowIt, aboutIntro, aboutIntroIt, aboutNoteHeading, aboutNoteHeadingIt, aboutBodyIt, contactNoteIt, heroPhotoCaption, heroPhotoCaptionIt, heroPhotoSignature, heroPhotoSignatureIt, heroCtaLabel, heroCtaHref,
@@ -2190,6 +2199,8 @@ export const Settings = {
       );
     }
 
+    if (coverPhoto !== undefined) sSet.run("coverPhoto", coverPhoto);
+    if (atelier !== undefined) sSet.run("atelier", JSON.stringify(atelier));
     if (storeName !== undefined) sSet.run("storeName", storeName || "");
     if (contactNote !== undefined) sSet.run("contactNote", contactNote || "");
     if (logo !== undefined) sSet.run("logo", logo || "");

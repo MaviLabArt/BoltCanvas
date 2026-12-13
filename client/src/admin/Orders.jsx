@@ -6,10 +6,14 @@ import { useAdminI18n } from "./i18n.jsx";
 
 export default function Orders() {
   const { t } = useAdminI18n();
+  const [filter, setFilter] = useState("all");
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [shippingInputs, setShippingInputs] = useState({});
+  const studio = import.meta.env.VITE_PREVIEW_MODE === "true";
+  const pendingShipment = order => ["PAID","PREPARATION"].includes(order.status);
+  const visible = orders.filter(o => filter==="all" || (filter==="todo" ? pendingShipment(o) : o.status===filter));
   const LABEL = useMemo(() => ({
     PENDING: t("IN ATTESA", "PENDING"),
     EXPIRED: t("SCADUTO", "EXPIRED"),
@@ -30,25 +34,8 @@ export default function Orders() {
       const data = Array.isArray(r.data) ? r.data : [];
       setOrders(data);
     } catch (e) {
-      // Keep prior behavior (show "Nessun ordine") but ALSO surface the error so it’s debuggable
       setOrders([]);
-      try {
-        const status = e?.response?.status;
-        const ct = String(e?.response?.headers?.["content-type"] || "");
-        const body = (typeof e?.response?.data === "string")
-          ? e.response.data.slice(0, 200) // avoid dumping HTML walls
-          : JSON.stringify(e?.response?.data || {}, null, 2).slice(0, 200);
-        setErr({
-          message: e?.message || "Request failed",
-          status,
-          contentType: ct,
-          bodyPreview: body
-        });
-      } catch {
-        setErr({ message: e?.message || String(e) });
-      }
-      // Console still logs like before (useful when inspecting in devtools)
-      console.warn("Failed to load admin orders:", e?.message || e);
+      setErr(true);
     } finally {
       setLoading(false);
     }
@@ -109,39 +96,19 @@ export default function Orders() {
 
   return (
     <div className="grid gap-4">
-      {/* Error banner (only when the request failed) */}
-      {err && (
-        <div className="rounded-3xl p-4 bg-red-900/40 ring-1 ring-red-400/40 text-sm">
-          <div className="font-semibold">
-            {t("Errore nel caricamento ordini", "Error loading orders")}
-          </div>
-          <div className="mt-1">
-            {err.status ? `HTTP ${err.status}` : null}
-            {err.contentType ? ` • Content-Type: ${err.contentType}` : null}
-          </div>
-          <pre className="mt-2 whitespace-pre-wrap text-white/80 break-words">
-            {(err.message || "").toString()}
-            {err.bodyPreview ? `\n\n${t("Anteprima risposta:", "Response preview:")}\n${err.bodyPreview}` : ""}
-          </pre>
-          <div className="mt-3 flex gap-2">
-            <AsyncButton onClick={refresh} busyText={t("Ricarico...", "Reloading...")}>
-              {t("Riprova", "Retry")}
-            </AsyncButton>
-            <a
-              href="/api/admin/orders"
-              target="_blank"
-              rel="noreferrer"
-              className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
-              title={t(
-                "Apri la rotta in una nuova scheda per verificare cosa risponde il proxy",
-                "Open the endpoint in a new tab to inspect the proxy response"
-              )}
-            >
-              {t("Apri /api/admin/orders", "Open /api/admin/orders")}
-            </a>
-          </div>
-        </div>
-      )}
+      <div className="desk-tools">
+        <h1 className="mr-auto text-3xl">{t("Ordini","Orders")}</h1>
+        <select value={filter} onChange={event => setFilter(event.target.value)} aria-label={t("Stato dell’ordine","Order status")}>
+          <option value="all">{t("Tutti","All")} ({orders.length})</option>
+          <option value="todo">{t("Da gestire","To fulfil")} ({orders.filter(pendingShipment).length})</option>
+          {Object.entries(LABEL).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select>
+      </div>
+      {studio && <p>{t("Studio locale · Ordini in sola lettura","Local Studio · Read-only orders")}</p>}
+      {err && <div role="alert">
+        {t("Non riesco a caricare gli ordini.","Could not load orders.")}
+        <AsyncButton onClick={refresh}>{t("Riprova","Retry")}</AsyncButton>
+      </div>}
 
       {/* Loading indicator (non-blocking) */}
       {loading && (
@@ -150,15 +117,16 @@ export default function Orders() {
         </div>
       )}
 
-      {(!Array.isArray(orders) || orders.length===0) && !loading && (
+      {!err && !visible.length && !loading && (
         <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
           {t("Nessun ordine.", "No orders yet.")}
         </div>
       )}
 
-      {Array.isArray(orders) && orders.map(o=>(
-        <div key={o.id} className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10">
-          <div className="flex items-center gap-3">
+      {visible.map(o=>(
+        <details key={o.id} className="admin-settings-section">
+          <summary className="flex flex-wrap items-center gap-3">
+            <span aria-hidden="true">＋</span>
             <div className="font-semibold">
               {t("Ordine", "Order")} {o.id}
             </div>
@@ -169,7 +137,8 @@ export default function Orders() {
               {LABEL[o.status] || o.status}
             </div>
             <div className="ml-auto text-sm text-white/70">{new Date(o.createdAt).toLocaleString()}</div>
-          </div>
+            <strong>{formatSats(o.totalSats)} sats</strong>
+          </summary>
 
           <div className="mt-3 grid md:grid-cols-3 gap-3">
             <div>
@@ -231,7 +200,7 @@ export default function Orders() {
             )}
 
             {/* Shipment inputs for PAID/PREPARATION orders */}
-            {(o.status==="PAID" || o.status==="PREPARATION") && (
+            {!studio && (o.status==="PAID" || o.status==="PREPARATION") && (
               <div className="md:col-span-3">
                 <div className="text-white/70 text-sm">
                   {t("Imposta corriere e tracking", "Set courier and tracking")}
@@ -352,7 +321,7 @@ export default function Orders() {
             )}
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2">
+          {!studio && <div className="mt-4 flex flex-wrap gap-2">
             {/* Vai a PAGATO da PREPARATION o SHIPPED */}
             {(o.status === "PREPARATION" || o.status === "SHIPPED") && (
               <AsyncButton onClick={()=>setStatus(o.id,"PAID")} busyText={t("Aggiorno...", "Updating...")}>
@@ -377,9 +346,9 @@ export default function Orders() {
             <AsyncButton onClick={()=>del(o.id)} busyText={t("Elimino...", "Deleting...")}>
               {t("Elimina ordine", "Delete order")}
             </AsyncButton>
-          </div>
+          </div>}
 
-          {o.status==="PENDING" && (
+          {!studio && o.status==="PENDING" && (
             <div className="mt-2 text-xs text-white/60">
               {t(
                 "Verifica il pagamento prima di eliminare questo ordine.",
@@ -387,7 +356,7 @@ export default function Orders() {
               )}
             </div>
           )}
-        </div>
+        </details>
       ))}
     </div>
   );

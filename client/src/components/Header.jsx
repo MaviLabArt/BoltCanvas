@@ -7,6 +7,7 @@ import { useSettings } from "../store/settings.jsx";
 import { loadNip19 } from "../utils/loadNip19.js";
 import { fetchProfilesForEvents } from "../nostr/profiles.js";
 import { useNostr } from "../providers/NostrProvider.jsx";
+import { initialMenu, label } from "../store/atelier.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
@@ -450,8 +451,24 @@ function BancarellaHeader({
     "/commissions": "commissions"
   })[pathname] || "";
 
-  const navigate = (item) => {
+  const atelier = settings?.atelier;
+  const secondary = atelier?.secondary ?? "it";
+  const options = atelier?.menu || initialMenu;
+  const extra = ["shipping", "testimonials", "thoughts"];
+  const links = options.filter(row => !row.hidden && (row.id !== "thoughts" || settings?.homepageThoughtsEnabled));
+  const languageSwitch = secondary && (
+    <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}>
+      {["en", secondary].map(code => <button key={code} type="button" className={language === code ? "active" : ""}
+        onClick={() => {setLanguage(code);setMenuOpen(false);}} aria-pressed={language === code}>{code.toUpperCase()}</button>)}
+    </div>
+  );
+  const navigate = ({ id: item, href }) => {
     setMenuOpen(false);
+    if (href) {
+      if (/^https:\/\//i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
+      else if (/^\/(?![\/\\])/.test(href)) routerNavigate(href);
+      return;
+    }
     const paths = {
       home: "/",
       gallery: "/gallery",
@@ -465,6 +482,21 @@ function BancarellaHeader({
     if (paths[item]) routerNavigate(paths[item]);
   };
 
+  const menuItem = (row, mobile=false) => (
+    <button type="button" key={row.id}
+      aria-label={label(atelier,language,row.id)}
+      className={[activeNav === row.id && "nav-active", row.id === "search" && "nav-search-item",
+        mobile && extra.includes(row.id) && "nav-mobile-section-link"].filter(Boolean).join(" ")}
+      onClick={() => navigate(row)}>
+      {row.id === "search" ? (<svg width="24" height="24" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.35-4.35" />
+      </svg>) : label(atelier,language,row.id,row.href)}
+    </button>
+  );
   const brandLogo =
     theme === "light" || theme === "enhanced-light"
       ? (settings.logoLight || settings.logo || settings.logoDark)
@@ -500,32 +532,15 @@ function BancarellaHeader({
 
       <nav className={menuOpen ? "nav nav-desktop open" : "nav nav-desktop"} aria-label={tx("Main navigation","Navigazione principale")}>
         <div className="primary-nav">
-          {["home", "gallery", "about", "commissions", "search"].map((item) => <button type="button" key={item}
-      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
-      className={(activeNav === item ? "nav-active " : "") + (item === "search" ? "nav-search-item" : "")}
-      onClick={() => navigate(item)}>{item === "home" ? tx("Home","Home") : item === "gallery" ? tx("Paintings","Dipinti") : item === "about" ? tx("About","L’artista") : item === "search" ? (
-      <svg width="24" height="24" viewBox="0 0 24 24"
-        fill="none" stroke="currentColor" strokeWidth="1.8"
-        strokeLinecap="round" strokeLinejoin="round"
-        aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.35-4.35" />
-      </svg>
-    ) : tx("Commissions","Commissioni")}</button>)}
+          {links.filter(row => !extra.includes(row.id)).map(row=>menuItem(row))}
         </div>
         <div className="menu-drawer" id="site-menu" aria-label={tx("More navigation and preferences","Altra navigazione e preferenze")}>
-          {["shipping", "testimonials", "thoughts"].filter(
-            item => item !== "thoughts" ||
-              settings?.homepageThoughtsEnabled === true
-          ).map((item) => <button type="button" key={item}
-      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
-      className={(activeNav === item ? "nav-active " : "") + (item === "search" ? "nav-search-item" : "")}
-      onClick={() => navigate(item)}>{item === "shipping" ? tx("How shipping works","Come funziona la spedizione") : item === "testimonials" ? tx("They loved it!","A loro è piaciuto!") : tx("Your thoughts!","I vostri pensieri!")}</button>)}
+          {links.filter(row => extra.includes(row.id)).map(row=>menuItem(row))}
           <div className="menu-preferences">
-            <div className="menu-preference-row">
+            {secondary && <div className="menu-preference-row">
               <span className="menu-preference-label">{tx("Language","Lingua")}</span>
-              <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}><button className={language==="en"?"active":""} onClick={()=>{setLanguage("en");setMenuOpen(false);}} aria-pressed={language==="en"}>EN</button><button className={language==="it"?"active":""} onClick={()=>{setLanguage("it");setMenuOpen(false);}} aria-pressed={language==="it"}>IT</button></div>
-            </div>
+              {languageSwitch}
+            </div>}
             <div className="menu-preference-row">
               <span className="menu-preference-label">{tx("Appearance","Aspetto")}</span>
               <div className="theme-switch" role="group" aria-label={tx("Choose appearance","Scegli la grafica")}><button className={theme==="dark"?"active":""} onClick={()=>{setTheme("dark");setMenuOpen(false);}} aria-pressed={theme==="dark"}>Dark</button><button className={theme==="light"?"active":""} onClick={()=>{setTheme("light");setMenuOpen(false);}} aria-pressed={theme==="light"}>Light</button></div>
@@ -534,22 +549,9 @@ function BancarellaHeader({
         </div>
       </nav>
       <nav className={menuOpen ? "nav nav-mobile open" : "nav nav-mobile"} aria-label={tx("Main navigation","Navigazione principale")} id="site-menu-mobile">
-        {["home", "gallery", "about", "commissions", "search", "shipping", "testimonials", "thoughts"].filter(
-            item => item !== "thoughts" ||
-              settings?.homepageThoughtsEnabled === true
-          ).map((item) => <button type="button" key={item}
-      aria-label={item === "search" ? tx("Search","Ricerca") : undefined}
-      className={(item === "search" ? "nav-search-item " : "") + (activeNav === item ? "nav-active " : "") + (item === "shipping" || item === "testimonials" || item === "thoughts" ? "nav-mobile-section-link" : "")} onClick={() => navigate(item)}>{item === "home" ? tx("Home","Home") : item === "gallery" ? tx("Paintings","Dipinti") : item === "about" ? tx("About","L’artista") : item === "commissions" ? tx("Commissions","Commissioni") : item === "search" ? (
-      <svg width="24" height="24" viewBox="0 0 24 24"
-        fill="none" stroke="currentColor" strokeWidth="1.8"
-        strokeLinecap="round" strokeLinejoin="round"
-        aria-hidden="true">
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.35-4.35" />
-      </svg>
-    ) : item === "shipping" ? tx("How shipping works","Come funziona la spedizione") : item === "testimonials" ? tx("They loved it!","A loro è piaciuto!") : tx("Your thoughts!","I vostri pensieri!")}</button>)}
+        {links.map(row=>menuItem(row,true))}
         <div className="mobile-menu-controls">
-          <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}><button className={language==="en"?"active":""} onClick={()=>{setLanguage("en");setMenuOpen(false);}} aria-pressed={language==="en"}>EN</button><button className={language==="it"?"active":""} onClick={()=>{setLanguage("it");setMenuOpen(false);}} aria-pressed={language==="it"}>IT</button></div>
+          {languageSwitch}
           <div className="theme-switch" role="group" aria-label={tx("Choose appearance","Scegli la grafica")}><button className={theme==="dark"?"active":""} onClick={()=>{setTheme("dark");setMenuOpen(false);}} aria-pressed={theme==="dark"}>Dark</button><button className={theme==="light"?"active":""} onClick={()=>{setTheme("light");setMenuOpen(false);}} aria-pressed={theme==="light"}>Light</button></div>
         </div>
       </nav>

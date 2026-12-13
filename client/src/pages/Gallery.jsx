@@ -1,3 +1,5 @@
+import { useSettings } from "../store/settings.jsx";
+import { label } from "../store/atelier.js";
 import ArtworkSearch from "../components/ArtworkSearch.jsx";
 import { getArtworkShape } from "../artworkShape.js";
 import React, { useEffect, useMemo, useState } from "react";
@@ -9,6 +11,8 @@ import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
 export default function Gallery() {
   const { language } = useStorefrontLanguage();
+  const { settings } = useSettings();
+  const a = settings?.atelier;
   const isItalian = language === "it";
 
   const [products, setProducts] = useState([]);
@@ -72,7 +76,7 @@ export default function Gallery() {
         ? sold
         : archived;
 
-    if (catalogSection === "available" && shapeFilter !== "all") {
+    if (catalogSection === "available" && a?.shapes !== false && shapeFilter !== "all") {
       list = list.filter((p) => {
         const shape = getArtworkShape(p);
 
@@ -93,7 +97,7 @@ export default function Gallery() {
     }
 
     return list;
-  }, [available, sold, archived, catalogSection, shapeFilter, priceSort]);
+  }, [available, sold, archived, catalogSection, shapeFilter, priceSort, a?.shapes]);
 
   const searchResults = useMemo(() => {
     const locale = isItalian ? "it-IT" : "en-US";
@@ -109,9 +113,9 @@ export default function Gallery() {
   }, [ordered, searchQuery, isItalian]);
 
   const labels = {
-    available: isItalian ? "Disponibili" : "Available",
-    sold: isItalian ? "Venduti" : "Sold",
-    archive: isItalian ? "Archivio" : "Archive",
+    available: label(a,language,"available"),
+    sold: label(a,language,"sold"),
+    archive: label(a,language,"archive"),
   };
 
   return (
@@ -122,12 +126,12 @@ export default function Gallery() {
       <ScrollReveal className="mb-8 text-center">
         <header>
           <h1 className="heading text-3xl sm:text-4xl font-semibold tracking-tight">
-            {isItalian ? "Dipinti" : "Paintings"}
+            {label(a,language,"galleryTitle",label(a,language,"gallery"))}
           </h1>
           <p className="mt-3 opacity-70 bc-editorial-caption">
-            {isItalian
+            {label(a,language,"gallerySubtitle") || (isItalian
               ? "Opere originali e le loro storie."
-              : "Original artworks and their stories."}
+              : "Original artworks and their stories.")}
           </p>
         </header>
       </ScrollReveal>
@@ -226,7 +230,7 @@ export default function Gallery() {
                   </select>
                 </label>
 
-                <label className="grid gap-1">
+                {a?.shapes !== false && <label className="grid gap-1">
                   <span>{isItalian ? "Formato" : "Format"}</span>
                   <select
                     className="rounded-lg border border-current/20 bg-transparent px-3 py-2"
@@ -238,7 +242,7 @@ export default function Gallery() {
                     <option value="square">{isItalian ? "Quadrati" : "Square"}</option>
                     <option value="portrait">{isItalian ? "Verticali" : "Vertical"}</option>
                   </select>
-                </label>
+                </label>}
 
                 <button
                   type="button"
@@ -254,7 +258,7 @@ export default function Gallery() {
             )}
 
             {searchOpen && (
-              <ArtworkSearch
+              <ArtworkSearch hint={label(a,language,"searchHint")}
                 language={language}
                 query={searchQuery}
                 onQueryChange={setSearchQuery}

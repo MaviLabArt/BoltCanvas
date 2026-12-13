@@ -2,6 +2,8 @@ import "./styles/bancarella-original.css";
 import "./styles/bancarella-refinements.css";
 import React, { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
+import { useSettings } from "./store/settings.jsx";
+import { inFrame } from "./store/atelier.js";
 import Header from "./components/Header.jsx";
 import Footer from "./components/Footer.jsx";
 import Home from "./pages/Home.jsx";
@@ -20,28 +22,31 @@ import ScrollRestorationManager from "./components/ScrollRestorationManager.jsx"
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 
 export default function App() {
-  const [theme, setTheme] = React.useState(() => {
+  const { settings, draft } = useSettings();
+  const [chosen, setTheme] = React.useState(() => {
     try {
       const saved = localStorage.getItem("ls-storefront-theme");
       if (saved === "light" || saved === "dark") return saved;
     } catch {}
-    return "dark";
+    return null;
   });
 
+  const theme = draft?.theme || chosen || settings?.atelier?.theme || "dark";
   React.useEffect(() => {
-    try {
-      localStorage.setItem("ls-storefront-theme", theme);
-    } catch {}
-  }, [theme]);
+    if (!inFrame && chosen) {
+      try { localStorage.setItem("ls-storefront-theme", chosen); } catch {}
+    }
+  }, [chosen]);
 
   return (
     <StorefrontLanguageProvider>
-    <div className="bancarella-storefront site-shell min-h-screen flex flex-col" data-theme={theme}>
+    <div className="bancarella-storefront site-shell min-h-screen flex flex-col" data-theme={theme} style={settings?.atelier?.accent ? {"--copper":settings.atelier.accent} : undefined} data-custom-fonts={settings?.atelier?.fonts || undefined}
+      onClickCapture={inFrame ? e => { e.preventDefault(); e.stopPropagation(); } : undefined}>
       <ScrollRestorationManager />
       <Header theme={theme} setTheme={setTheme} />
       <main className="container page flex-1">
         <Suspense fallback={<div role="status" className="py-8 text-white/70">Loading…</div>}>
-        <Routes>
+        <Routes location={inFrame ? draft?.path || "/" : undefined}>
           <Route index element={<Home />} />
           <Route path="/about" element={<About />} />
           <Route path="/gallery" element={<Gallery />} />

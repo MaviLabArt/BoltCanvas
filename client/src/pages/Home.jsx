@@ -1,4 +1,5 @@
 import { getArtworkShape } from "../artworkShape.js";
+import { label } from "../store/atelier.js";
 import ArtworkSearch from "../components/ArtworkSearch.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import ProductCard from "../components/ProductCard.jsx";
@@ -251,7 +252,7 @@ export default function Home() {
     <section className="pt-8" data-scroll-restoration-ready={loading ? "false" : "true"}>
       {searchOpen && (
         <div className="bc-home-search" id="artwork-search-panel">
-          <ArtworkSearch
+          <ArtworkSearch hint={label(settings?.atelier,language,"searchHint")}
             language={language}
             query={searchQuery}
             onQueryChange={setSearchQuery}
@@ -329,8 +330,8 @@ export default function Home() {
 
         <ScrollReveal variant="editorial" className="hero-art">
           <img
-            src={`${import.meta.env.BASE_URL}bancarella/studio-atelier.webp`}
-            alt={language === "it"
+            src={settings.coverPhoto || `${import.meta.env.BASE_URL}bancarella/studio-atelier.webp`}
+            alt={settings.coverPhoto ? (language==="it" ? settings.heroPhotoCaptionIt : settings.heroPhotoCaption) : language === "it"
               ? "L’artista nel suo atelier"
               : "The artist in his atelier"}
             fetchPriority="high"
@@ -357,9 +358,9 @@ export default function Home() {
                     : "A selection, chosen with care"}
                 </span>
                 <h2>
-                  {language === "it"
+                  {label(settings?.atelier,language,"selected") || (language === "it"
                     ? <>Opere <em>selezionate</em></>
-                    : <>Selected <em>artwork</em></>}
+                    : <>Selected <em>artwork</em></>)}
                 </h2>
               </div>
             </ScrollReveal>

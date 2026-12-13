@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   normalizeComments: vi.fn()
 }));
 
-vi.mock("../../store/settings.jsx", () => ({
+vi.mock("../../store/settings.jsx", async importOriginal => ({
+  ...await importOriginal(),
   useSettings: mocks.useSettings
 }));
 vi.mock("../../nostr/read-comments.js", () => ({

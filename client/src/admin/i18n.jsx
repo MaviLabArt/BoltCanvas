@@ -15,7 +15,7 @@ const AdminI18nContext = createContext({
 });
 
 export function AdminI18nProvider({ children }) {
-  const [lang, setLang] = useState(DEFAULT_LANG);
+  const [lang, setLang] = useState(() => normalizeLang(localStorage.getItem("bc-admin-lang")));
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export function AdminI18nProvider({ children }) {
     api
       .get("/admin/config")
       .then((r) => {
-        if (cancelled) return;
+        if (cancelled || localStorage.getItem("bc-admin-lang")) return;
         setLang(normalizeLang(r?.data?.lang));
       })
       .catch(() => {
@@ -40,6 +40,10 @@ export function AdminI18nProvider({ children }) {
   const value = useMemo(
     () => ({
       lang,
+      choose: value => {
+        localStorage.setItem("bc-admin-lang", value);
+        setLang(value);
+      },
       loading,
       t: (it, en) => (lang === "en" ? en ?? it ?? "" : it ?? en ?? ""),
     }),

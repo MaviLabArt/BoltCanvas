@@ -47,7 +47,8 @@ function filesToDataURLs(fileList, limit = 5) {
   return Promise.all(readers);
 }
 
-export default function Products() {
+export default function Products({ create = false }) {
+  useEffect(() => { if (create) startNew(); }, [create]);
   const { t } = useAdminI18n();
   const [list, setList] = useState([]);
   const [editing, setEditing] = useState(null);
@@ -293,6 +294,7 @@ export default function Products() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
+        <a href="/admin/dashboard/pricing" className="desk-secondary">{t("Prezzi", "Pricing")}</a>
         <button
           className="px-4 py-3 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
           onClick={startNew}
@@ -515,6 +517,14 @@ export default function Products() {
                       >
                         {t("Modifica", "Edit")}
                       </button>
+                      <AsyncButton onClick={async () => {
+                        const { title, subtitle, description, longDescription, images, priceSats,
+                          widthCm, heightCm, depthCm, showDimensions, mainImageIndex } = await fetchProductDetail(p.id);
+                        setEditing({ title: title + t(" (copia)", " (copy)"), subtitle, description,
+                          longDescription, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
+                          showDimensions, hidden:true, available:true, artworkStatus:"for_sale",
+                          isUnique:true, quantityAvailable:1 });
+                      }}>{t("Duplica","Duplicate")}</AsyncButton>
                       <AsyncButton
                         onClick={() => removeProduct(p.id)}
                         busyText={t("Elimino...", "Deleting...")}
@@ -1457,6 +1467,7 @@ function NostrTeaserPanel({
           {t("Salva teaser", "Save teaser")}
         </AsyncButton>
         <AsyncButton
+          disabled={import.meta.env.VITE_PREVIEW_MODE === "true"}
           onClick={onPublish}
           loading={publishing}
           busyText={t("Pubblico teaser…", "Publishing teaser…")}

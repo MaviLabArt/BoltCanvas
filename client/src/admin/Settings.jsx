@@ -1,16 +1,16 @@
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import { settingsChanges } from "./settingsChanges.js";
-import Masthead from "./Masthead.jsx";
+import { Editor, LiveView, sections, preferencesList } from "./StudioEditor.jsx";
 import { useSettings } from "../store/settings.jsx";
 import api from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
-import MarkdownEditor from "./components/MarkdownEditor.jsx";
+
 import { useAdminI18n } from "./i18n.jsx";
 import { COUNTRIES } from "../constants/countries.js";
 import { CONTINENT_GROUPS } from "../constants/continents.js";
 import { normalizeShippingZones } from "../utils/shipping.js";
-import { renderMarkdown } from "../utils/markdown.js";
+
 
 const DEFAULT_THEME_TOKENS = {
   accent: "#6366f1",
@@ -61,7 +61,7 @@ function mergeThemeTokens(raw) {
   return base;
 }
 
-export default function Settings() {
+export default function Settings({ preferences=false }) {
   const { t } = useAdminI18n();
   const { refresh } = useSettings();
   const [ready, setReady] = useState(false);
@@ -82,9 +82,9 @@ export default function Settings() {
       }
       if (!controller.signal.aborted) setFeaturedProducts(choices);
     }
-    loadChoices().catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
+    if (!preferences) loadChoices().catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
     return () => controller.abort();
-  }, []);
+  }, [preferences]);
   const [s, setS] = useState({
     storeName: "Your Shop Name",
     contactNote: "",
@@ -198,7 +198,12 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [section, setSection] = useState(preferences ? "languages" : "intro");
+  const [language, setLanguage] = useState("en");
+  const secondary = s.atelier?.secondary ?? "it";
+  const lang = secondary && language===secondary ? secondary : "en";
+  const options = preferences ? preferencesList : sections;
+  const live = !preferences && import.meta.env.VITE_PREVIEW_MODE === "true";
   const validation = useMemo(() => {
     const errors = {
       domesticPrice: "",
@@ -405,9 +410,8 @@ export default function Settings() {
 
   async function save() {
     if (!ready || saving) return;
-    if (validation.hasErrors) {
-      document.getElementById("shipping-rates").open = true;
-      document.getElementById("shipping-rates").scrollIntoView();
+    if (preferences && validation.hasErrors) {
+      if (preferences) setSection("shipping-rates");
       setMessage("");
       setError(t("Correggi i campi evidenziati prima di salvare.", "Fix the highlighted fields before saving."));
       return;
@@ -492,6 +496,11 @@ export default function Settings() {
         themeTokens: mergeThemeTokens(s.themeTokens)
       };
       const changes = settingsChanges(saved, s, payload);
+      const urls = [...(s.atelier?.menu || []).filter(r=>r.id.startsWith("link")).map(r=>r.href),
+        ...[s.atelier?.footerLink, changes.heroPrimaryCtaHref, changes.heroSecondaryCtaHref].filter(Boolean)];
+      if (urls.some(url=>!/^\/(?![\/\\])|^https:\/\//i.test(url) || /\s/.test(url))) {
+        throw new Error(t("Usa un percorso come /gallery oppure un link https://", "Use a path like /gallery or an https:// link"));
+      }
       const r = await api.put("/admin/settings", changes);
       const hydrated = hydrateSimplePresetFromZones(r.data || {});
       const next = { ...s, ...hydrated, themeTokens: mergeThemeTokens(hydrated.themeTokens) };
@@ -517,64 +526,36 @@ export default function Settings() {
   return (
     <div className="atelier-settings">
       <div className="atelier-save">
-        <select value="" aria-label={t("Vai alla sezione", "Jump to section")}
-          onChange={event => {
-            const panel = document.getElementById(event.target.value);
-            if (!panel) return;
-            panel.open = true;
-            panel.querySelector("summary").focus({ preventScroll: true });
-            panel.scrollIntoView();
-          }}>
-          <option value="">{t("Vai alla sezione…", "Jump to section…")}</option>
-          <option value="home">{t("Homepage e identità", "Homepage and identity")}</option>
-          <option value="logo">{t("Identità e logo", "Identity and logo")}</option>
-          <option value="actions">{t("Inviti all’azione", "Calls to action")}</option>
-          <option value="theme">{t("Aspetto e tipografia", "Appearance and typography")}</option>
-          <option value="purchase">{t("Etichette acquisto", "Purchase labels")}</option>
-          <option value="about">{t("Pagina About", "About page")}</option>
-          <option value="shipping">{t("Testi spedizioni", "Shipping content")}</option>
-          <option value="contact">{t("Commissioni e contatti", "Commissions and contact")}</option>
-          <option value="embed">{t("Embed avanzato", "Advanced embed")}</option>
-          <option value="testimonials">{t("Testimonianze", "Testimonials")}</option>
-          <option value="shipping-rates">{t("Tariffe spedizione", "Shipping rates")}</option>
-          <option value="nostr">{t("Nostr e mance", "Nostr and tips")}</option>
-          <option value="email">{t("Firma email", "Email signature")}</option>
-          <option value="notifications">{t("Notifiche", "Notifications")}</option>
-        </select>
-        <button type="button" onClick={() => setPreviewOpen(true)}>{t("Anteprima", "Preview")}</button>
+        <h1>{preferences?t("Preferenze","Preferences"):t("La vetrina","Storefront")}</h1>
+        {!preferences && secondary && ["intro","identity","navigation","catalogue","delivery","bio","commissions","footer"].includes(section) &&
+          <div className="desk-tools">{["en",secondary].map(code=><button type="button" key={code}
+            aria-pressed={lang===code} onClick={()=>setLanguage(code)}>{code.toUpperCase()}</button>)}</div>}
+        <button type="button" disabled={!dirty || saving} onClick={()=>{
+          setS(saved); setMessage(""); setError("");
+        }}>{t("Annulla","Cancel")}</button>
         <AsyncButton onClick={save} loading={saving} disabled={!dirty}
           busyText={t("Salvo…", "Saving…")}>{t("Salva", "Save")}</AsyncButton>
         {error ? <p role="alert">{error}</p> : <p role="status">{dirty
           ? t("Modifiche da salvare", "Unsaved changes") : message}</p>}
       </div>
-      <fieldset disabled={saving} className="min-w-0">
-      <details open id="home" className="admin-settings-section"><summary>{t("Homepage e identità", "Homepage and identity")}</summary>
-      <Masthead settings={s} update={(key, value) => setS(prev => ({ ...prev, [key]: value }))} />
-      <div className="mt-4 grid gap-3">
-        <input
-          className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t("Nome negozio", "Store name")}
-          value={s.storeName}
-          onChange={(e) => setS({ ...s, storeName: e.target.value })}
-        />
-        <textarea
-          rows={3}
-          className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t("Nota di contatto", "Contact note")}
-          value={s.contactNote}
-          onChange={(e) => setS({ ...s, contactNote: e.target.value })}
-        />
-
-        {/* Homepage heading for the grid */}
-        <input
-          className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t("Titolo homepage (lista quadri), es. Opere disponibili", "Homepage title (product grid), e.g. Available works")}
-          value={s.productsHeading}
-          onChange={(e) =>
-            setS({ ...s, productsHeading: e.target.value })
-          }
-        />
-
+      <div className={live?"workspace-split":""}>
+      <fieldset disabled={saving} className="workspace-fields">
+        <select aria-label={t("Sezione","Section")} value={section} onChange={event=>setSection(event.target.value)}>
+          {Object.entries(options).map(([id, names])=><option key={id} value={id}>{t(...names)}</option>)}
+        </select>
+        <div className="desk-fields">
+          <Editor s={s} pickCover={async event=>{
+            const file = event.target.files?.[0];
+            if (!file) return;
+            if (file.size>3000000 || !["image/jpeg","image/png","image/webp"].includes(file.type)) {
+              setError(t("Scegli JPEG, PNG o WebP fino a 3 MB.","Choose JPEG, PNG or WebP up to 3 MB.")); return;
+            }
+            const coverPhoto = await fileToDataUrl(file);
+            setError("");
+            setS(prev=>({...prev,coverPhoto}));
+          }} setS={setS} section={section} lang={lang} pickAbout={pickAboutImage}/>
+        </div>
+        {section==="home" && (
         <div>
           <label className="block text-sm text-white/70 mb-2">
             {t("Opere selezionate", "Selected artwork")}
@@ -649,102 +630,9 @@ export default function Settings() {
           </p>
         </div>
 
-        {/* Hero line (short tagline under the store name) */}
-        <input
-          className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t('Riga sotto il titolo, es. "Original oil on canvas by M. V., Milan."', 'Line under the title, e.g. "Original oil on canvas by M. V., Milan."')}
-          value={s.heroLine}
-          onChange={(e) => setS({ ...s, heroLine: e.target.value })}
-        />
-
-        <div className="mt-5 border-t border-white/10 pt-5">
-          <label className="flex items-center gap-3 mb-4">
-            <input
-              type="checkbox"
-              checked={s.manifestoEnabled !== false}
-              onChange={(e) => setS(prev => ({
-                ...prev,
-                manifestoEnabled: e.target.checked
-              }))}
-            />
-            {t("Mostra manifesto nella homepage", "Show manifesto on homepage")}
-          </label>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Citazione manifesto (EN)", "Manifesto quote (EN)") }</label>
-            <textarea
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.manifestoQuote || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, manifestoQuote: e.target.value }))}
-              rows="3"
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Citazione manifesto (IT)", "Manifesto quote (IT)") }</label>
-            <textarea
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.manifestoQuoteIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, manifestoQuoteIt: e.target.value }))}
-              rows="3"
-            />
-          </div>
-          {[
-            ["manifestoSignature", "Firma manifesto (EN)", "Manifesto signature (EN)"],
-            ["manifestoSignatureIt", "Firma manifesto (IT)", "Manifesto signature (IT)"]
-          ].map(([key, it, en]) => (
-            <label key={key} className="block mb-3">
-              <span className="block mb-1 text-sm text-white/70">{t(it, en)}</span>
-              <input
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={s[key] ?? "ISOLABELLART"}
-                onChange={e => setS(prev => ({
-                  ...prev,
-                  [key]: e.target.value
-                }))}
-              />
-            </label>
-          ))}
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Didascalia logo (EN)", "Logo caption (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.brandCaption || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, brandCaption: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Didascalia logo (IT)", "Logo caption (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.brandCaptionIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, brandCaptionIt: e.target.value }))}
-
-            />
-          </div>
-        </div>
-        {/* Card corner radius scale */}
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm text-white/70 mb-1">
-              {t("Raggio angoli schede (card)", "Card corner radius")}
-            </label>
-            <select
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.radiusScale}
-              onChange={(e) =>
-                setS({ ...s, radiusScale: e.target.value })
-              }
-            >
-              <option value="xl">xl</option>
-              <option value="2xl">2xl</option>
-              <option value="3xl">3xl</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      </details>
-      <details id="logo" className="admin-settings-section"><summary>{t("Identità e logo", "Identity and logo")}</summary>
+        )}
+      {section==="logo" && (
+        <section id="logo" className="admin-settings-section">
       {/* Logo */}
       <div className="mt-6 flex flex-col gap-3">
         <div className="text-sm text-white/70">
@@ -971,748 +859,9 @@ export default function Settings() {
         )}
       </div>
 
-      </details>
-      <details id="actions" className="admin-settings-section"><summary>{t("Inviti all’azione", "Calls to action")}</summary>
-      {/* --- HERO CTA --- */}
-      <div className="mt-6 grid sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-sm text-white/70 mb-1">
-            {t("Etichetta CTA hero", "Hero CTA label")}
-          </label>
-          <input
-            className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.heroCtaLabel}
-            onChange={(e) =>
-              setS({ ...s, heroCtaLabel: e.target.value })
-            }
-          />
-        </div>
-        <div>
-          <label className="block text-sm text-white/70 mb-1">
-            {t("Link CTA hero (es. /about)", "Hero CTA link (e.g. /about)")}
-          </label>
-          <input
-            className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.heroCtaHref}
-            onChange={(e) =>
-              setS({ ...s, heroCtaHref: e.target.value })
-            }
-          />
-        </div>
-      </div>
-
-      </details>
-      <details id="theme" className="admin-settings-section"><summary>{t("Aspetto e tipografia", "Appearance and typography")}</summary>
-      {/* --- THEME SELECTOR --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">Tema</div>
-        <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3">
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="dark"
-              checked={s.themeChoice === "dark"}
-              onChange={(e) =>
-                setS({ ...s, themeChoice: e.target.value })
-              }
-            />
-            <span>Dark Ink</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="ember"
-              checked={s.themeChoice === "ember"}
-              onChange={(e) =>
-                setS({ ...s, themeChoice: e.target.value })
-              }
-            />
-            <span>Ember Night</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="light"
-              checked={s.themeChoice === "light"}
-              onChange={(e) =>
-                setS({ ...s, themeChoice: e.target.value })
-              }
-            />
-            <span>Light Atelier</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="auto"
-              checked={s.themeChoice === "auto"}
-            onChange={(e) =>
-              setS({ ...s, themeChoice: e.target.value })
-            }
-          />
-            <span>{t("Auto (sistema)", "Auto (system)")}</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer md:col-span-2">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="custom"
-              checked={s.themeChoice === "custom"}
-              onChange={(e) => setS({ ...s, themeChoice: e.target.value })}
-            />
-            <span>{t("Tema personalizzato", "Custom theme")}</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="enhanced-light"
-              checked={s.themeChoice === "enhanced-light"}
-              onChange={(e) => setS({ ...s, themeChoice: e.target.value })}
-            />
-            <span>Enhanced Light</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-            <input
-              type="radio"
-              name="themeChoice"
-              value="enhanced-dark"
-              checked={s.themeChoice === "enhanced-dark"}
-              onChange={(e) => setS({ ...s, themeChoice: e.target.value })}
-            />
-            <span>Enhanced Dark</span>
-          </label>
-        </div>
-
-        {s.themeChoice === "custom" && (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              ["accent", t("Colore accento", "Accent color")],
-              ["accentSoft", t("Accento soft (sfumature)", "Accent soft (glow)")],
-              ["surface", t("Sfondo principale", "Primary surface")],
-              ["surfaceAlt", t("Sfondo secondario", "Secondary surface")],
-              ["text", t("Testo principale", "Primary text")],
-              ["muted", t("Testo attenuato", "Muted text")],
-              ["border", t("Bordi / anelli", "Borders / rings")]
-            ].map(([key, label]) => {
-              const value = s.themeTokens?.[key] || "";
-              const pickable = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value)
-                ? value
-                : (DEFAULT_THEME_TOKENS[key] || "#6366f1");
-              return (
-                <div key={key} className="space-y-1">
-                  <label className="text-sm text-white/70 flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={pickable}
-                      onChange={(e) => setS((prev) => ({
-                        ...prev,
-                        themeTokens: { ...(prev.themeTokens || {}), [key]: e.target.value }
-                      }))}
-                      className="h-8 w-10 rounded-lg border border-white/20 bg-slate-950"
-                      title={label}
-                    />
-                    <span>{label}</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                    value={value}
-                    onChange={(e) => setS((prev) => ({
-                      ...prev,
-                      themeTokens: { ...(prev.themeTokens || {}), [key]: e.target.value }
-                    }))}
-                    placeholder="#6366f1 or rgba(...)"
-                  />
-                </div>
-              );
-            })}
-            <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
-                onClick={() => setS((prev) => ({ ...prev, themeTokens: mergeThemeTokens(DEFAULT_THEME_TOKENS) }))}
-              >
-                {t("Reset colori default", "Reset to defaults")}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* --- TYPOGRAPHY --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">
-          {t("Tipografia", "Typography")}
-        </div>
-        <p className="text-sm text-white/60 mb-3">
-          {t(
-            "Scegli separatamente i caratteri per i titoli e per i testi del sito.",
-            "Choose separate fonts for headings and body text."
-          )}
-        </p>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="block text-sm text-white/70 mb-1">
-              {t("Font dei titoli", "Heading font")}
-            </label>
-            <select
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.displayFont || "space-grotesk"}
-              onChange={(e) =>
-                setS((prev) => ({ ...prev, displayFont: e.target.value }))
-              }
-            >
-              <option value="space-grotesk">Space Grotesk — moderno</option>
-              <option value="fraunces">Fraunces — raffinato</option>
-              <option value="playfair-display">Playfair Display — classico</option>
-              <option value="cormorant-garamond">Cormorant Garamond — elegante</option>
-              <option value="lora">Lora — sobrio</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm text-white/70 mb-1">
-              {t("Font dei testi", "Body font")}
-            </label>
-            <select
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.bodyFont || "inter"}
-              onChange={(e) =>
-                setS((prev) => ({ ...prev, bodyFont: e.target.value }))
-              }
-            >
-              <option value="inter">Inter — pulito</option>
-              <option value="dm-sans">DM Sans — equilibrato</option>
-              <option value="lato">Lato — leggibile</option>
-              <option value="manrope">Manrope — contemporaneo</option>
-              <option value="source-sans-3">Source Sans 3 — essenziale</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      </details>
-      <details id="purchase" className="admin-settings-section"><summary>{t("Etichette acquisto", "Purchase labels")}</summary>
-      {/* --- ARTWORK PURCHASE LABELS --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">
-          {t("Dipinti — Pulsante di acquisto", "Paintings — Purchase button")}
-        </div>
-
-        <p className="text-sm text-white/60 mb-4">
-          {t(
-            "Personalizza il testo del pulsante nelle due lingue. Non cambia il funzionamento del carrello.",
-            "Customize the button text in both languages. This does not change how the cart works."
-          )}
-        </p>
-
-        <div className="grid lg:grid-cols-2 gap-6">
-          {[
-            ["purchaseArtworkLabelIt", "Italiano", "Acquista l'opera"],
-            ["purchaseArtworkLabel", "English", "Purchase artwork"]
-          ].map(([key, lang, fallback]) => (
-            <div key={key} className="space-y-3 min-w-0">
-              <label className="block">
-                <span className="block mb-1 text-sm text-white/70">
-                  {lang}
-                </span>
-                <input
-                  type="text"
-                  maxLength={60}
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s[key] ?? fallback}
-                  placeholder={fallback}
-                  onChange={e => setS(prev => ({
-                    ...prev,
-                    [key]: e.target.value
-                  }))}
-                />
-              </label>
-
-              <div className="text-xs text-white/50 text-right">
-                {(s[key] ?? fallback).length}/60
-              </div>
-
-              <div className="text-xs text-white/60">
-                {t("Anteprima", "Preview")}
-              </div>
-
-              <div
-                className="p-4"
-                style={{ background: "#F5F0E6" }}
-              >
-                <div
-                  className="flex items-center justify-center gap-3 px-4 py-3 text-center"
-                  style={{
-                    background: "#292B2A",
-                    color: "#F5F0E6",
-                    fontSize: 13,
-                    letterSpacing: ".06em",
-                    overflowWrap: "anywhere"
-                  }}
-                >
-                  <span className="min-w-0">
-                    {s[key]?.trim() || fallback}
-                  </span>
-                  <svg
-                    width="16" height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    aria-hidden="true"
-                    className="shrink-0"
-                  >
-                    <path d="M5 7h14l2 14H3L5 7Z"/>
-                    <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
-                  </svg>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          className="mt-4 px-4 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          onClick={() => setS(prev => ({
-            ...prev,
-            purchaseArtworkLabel: "Purchase artwork",
-            purchaseArtworkLabelIt: "Acquista l'opera"
-          }))}
-        >
-          {t("Ripristina testi predefiniti", "Restore default labels")}
-        </button>
-
-        <p className="mt-2 text-xs text-white/50">
-          {t(
-            "Salva le impostazioni per pubblicare le modifiche.",
-            "Save settings to publish your changes."
-          )}
-        </p>
-      </div>
-
-      </details>
-      <details id="about" className="admin-settings-section"><summary>{t("Pagina About", "About page")}</summary>
-      {/* --- ABOUT --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">{t("Sezione “About”", "“About” section")}</div>
-        <div className="grid gap-3">
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            placeholder={t("Titolo About", "About title")}
-            value={s.aboutTitle}
-            onChange={(e) => setS({ ...s, aboutTitle: e.target.value })}
-          />
-          <div className="grid gap-4">
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Titolo italiano", "Italian title")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutTitleIt ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutTitleIt: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Sopratitolo inglese", "English eyebrow")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutEyebrow ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutEyebrow: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Sopratitolo italiano", "Italian eyebrow")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutEyebrowIt ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutEyebrowIt: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Introduzione inglese", "English introduction")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutIntro ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutIntro: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Introduzione italiana", "Italian introduction")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutIntroIt ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutIntroIt: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Titolo biografia inglese", "English biography heading")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutNoteHeading ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutNoteHeading: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Titolo biografia italiano", "Italian biography heading")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.aboutNoteHeadingIt ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, aboutNoteHeadingIt: e.target.value }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Nota finale italiana", "Italian closing note")}</span>
-                <input
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={s.contactNoteIt ?? ""}
-                  maxLength={1000}
-                  onChange={(e) => setS(prev => ({ ...prev, contactNoteIt: e.target.value }))}
-                />
-              </label>
-
-              <div className="grid gap-2">
-                <div className="font-semibold">
-                  {t("Biografia inglese", "English biography")}
-                </div>
-                <MarkdownEditor
-            value={s.aboutBody}
-            onChange={(val) => setS({ ...s, aboutBody: val })}
-            placeholder={t("Testo lungo o Markdown semplice", "Long text or simple Markdown")}
-            showPreview={true}
-          />
-              </div>
-
-              <div className="grid gap-2">
-                <div className="font-semibold">
-                  {t("Biografia italiana", "Italian biography")}
-                </div>
-                <MarkdownEditor
-                  value={s.aboutBodyIt ?? ""}
-                  onChange={(val) => setS(prev => ({ ...prev, aboutBodyIt: val }))}
-                  placeholder={t("Scrivi la biografia italiana", "Write the Italian biography")}
-                  showPreview={true}
-                />
-              </div>
-            </div>
-
-          <div className="grid gap-3 mt-4">
-            <div className="font-semibold">
-              {t("Fotografia homepage", "Homepage photograph")}
-            </div>
-            <p className="text-sm text-white/60">
-              {t(
-                "Testi sovrapposti alla fotografia dell’atelier nella homepage.",
-                "Text displayed over the atelier photograph on the homepage."
-              )}
-            </p>
-            <div className="grid gap-3 md:grid-cols-2">
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Didascalia inglese", "English caption")}</span>
-                <input
-                  type="text"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
-                  maxLength={100}
-                  value={s.heroPhotoCaption ?? "In the atelier · Genoa"}
-                  onChange={(e) => setS(prev => ({
-                    ...prev,
-                    heroPhotoCaption: e.target.value
-                  }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Didascalia italiana", "Italian caption")}</span>
-                <input
-                  type="text"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
-                  maxLength={100}
-                  value={s.heroPhotoCaptionIt ?? "Nell’atelier · Genova"}
-                  onChange={(e) => setS(prev => ({
-                    ...prev,
-                    heroPhotoCaptionIt: e.target.value
-                  }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Firma inglese", "English signature")}</span>
-                <input
-                  type="text"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
-                  maxLength={100}
-                  value={s.heroPhotoSignature ?? "ISOLABELLART"}
-                  onChange={(e) => setS(prev => ({
-                    ...prev,
-                    heroPhotoSignature: e.target.value
-                  }))}
-                />
-              </label>
-
-              <label className="grid gap-1">
-                <span className="text-sm">{t("Firma italiana", "Italian signature")}</span>
-                <input
-                  type="text"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"
-                  maxLength={100}
-                  value={s.heroPhotoSignatureIt ?? "ISOLABELLART"}
-                  onChange={(e) => setS(prev => ({
-                    ...prev,
-                    heroPhotoSignatureIt: e.target.value
-                  }))}
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <label className="px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10 cursor-pointer">
-              {t("Carica foto About", "Upload About photo")}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={pickAboutImage}
-              />
-            </label>
-            {s.aboutImage ? (
-              <img
-                src={s.aboutImage}
-                alt="About preview"
-                className="h-14 w-14 rounded-xl object-cover ring-1 ring-white/10"
-              />
-            ) : (
-              <div className="text-xs text-white/50">
-                {t("Nessuna immagine", "No image yet")}
-              </div>
-            )}
-            {s.aboutImage && (
-              <button
-                className="px-3 py-2 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                onClick={() =>
-                  setS((prev) => ({ ...prev, aboutImage: "" }))
-                }
-              >
-                {t("Rimuovi", "Remove")}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      </details>
-      <details id="shipping" className="admin-settings-section"><summary>{t("Testi spedizioni", "Shipping content")}</summary>
-      {/* --- SHIPPING BULLETS --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">
-          {t("Spedizioni — testi homepage", "Shipping — homepage content")}
-        </div>
-
-        <p className="text-sm text-white/60 mb-4">
-          {t(
-            "Questi testi non modificano le tariffe di spedizione.",
-            "These texts do not change shipping rates."
-          )}
-        </p>
-
-        <div className="grid lg:grid-cols-2 gap-6">
-          {["en", "it"].map(lang => {
-            const suffix = lang === "it" ? "It" : "";
-            const fields = [
-              ["shippingEyebrow", "Sopratitolo", "Eyebrow"],
-              ["shippingTitle", "Titolo", "Title"],
-              ...[1, 2, 3].flatMap(n => [
-                ["shippingStepTitle" + n, "Titolo " + n, "Heading " + n],
-                ["shippingBullet" + n, "Testo " + n, "Text " + n]
-              ])
-            ];
-
-            return (
-              <div key={lang} className="space-y-3">
-                <div className="font-semibold">
-                  {lang === "it" ? "Italiano" : "English"}
-                </div>
-
-                {fields.map(([base, it, en]) => {
-                  const key = base + suffix;
-                  const multiline = base.startsWith("shippingBullet");
-                  const props = {
-                    className: "w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10",
-                    value: s[key] ?? "",
-                    onChange: e => setS(prev => ({
-                      ...prev,
-                      [key]: e.target.value
-                    }))
-                  };
-
-                  return (
-                    <label key={key} className="block">
-                      <span className="block mb-1 text-sm text-white/70">
-                        {t(it, en)}
-                      </span>
-                      {multiline
-                        ? <textarea {...props} rows={3} />
-                        : <input {...props} />}
-                    </label>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      </details>
-      <details id="contact" className="admin-settings-section"><summary>{t("Commissioni e contatti", "Commissions and contact")}</summary>
-      {/* --- COMMISSION CALLOUT --- */}
-      <div className="mt-8">
-        <div className="text-lg font-semibold mb-2">
-          {t("Callout Commissioni / Contatti", "Commission / Contact callout")}
-        </div>
-        <input
-          className="mb-2 w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-          placeholder={t("Titolo", "Title")}
-          value={s.commissionTitle}
-          onChange={(e) =>
-            setS({ ...s, commissionTitle: e.target.value })
-          }
-        />
-        <div className="grid gap-4 mb-4">
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Titolo italiano", "Italian title")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionTitleIt ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionTitleIt: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Sopratitolo inglese", "English eyebrow")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionEyebrow ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionEyebrow: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Sopratitolo italiano", "Italian eyebrow")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionEyebrowIt ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionEyebrowIt: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Introduzione inglese", "English introduction")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionIntro ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionIntro: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Introduzione italiana", "Italian introduction")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionIntroIt ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionIntroIt: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Pulsante invio inglese", "English submit button")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionFormButton ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionFormButton: e.target.value }))}
-            />
-          </label>
-
-          <label className="grid gap-1">
-            <span className="text-sm">{t("Pulsante invio italiano", "Italian submit button")}</span>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.commissionFormButtonIt ?? ""}
-              maxLength={1000}
-              onChange={(e) => setS(prev => ({ ...prev, commissionFormButtonIt: e.target.value }))}
-            />
-          </label>
-          <div className="grid gap-2">
-            <div className="font-semibold">
-              {t("Testo inglese", "English content")}
-            </div>
-            <MarkdownEditor
-          value={s.commissionBody || ""}
-          onChange={(val) => setS({ ...s, commissionBody: val })}
-          placeholder={t("Testo delle commissioni: puoi usare Markdown", "Commission text: Markdown supported")}
-          showPreview={true}
-        />
-          </div>
-          <div className="grid gap-2">
-            <div className="font-semibold">
-              {t("Testo italiano", "Italian content")}
-            </div>
-            <MarkdownEditor
-              value={s.commissionBodyIt ?? ""}
-              onChange={(val) => setS(prev => ({ ...prev, commissionBodyIt: val }))}
-              placeholder={t("Testo delle commissioni", "Commission content")}
-              showPreview={true}
-            />
-          </div>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.commissionCtaLabel}
-            onChange={(e) =>
-              setS({ ...s, commissionCtaLabel: e.target.value })
-            }
-            placeholder={t("Etichetta bottone", "Button label")}
-          />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-            value={s.commissionCtaHref}
-            onChange={(e) =>
-              setS({ ...s, commissionCtaHref: e.target.value })
-            }
-            placeholder={t("Link (es. /about o mailto:)", "Link (e.g. /about or mailto:)")}
-          />
-        </div>
-      </div>
-
-      </details>
+        </section>
+      )}
+      {section==="advanced" && (
       <details id="embed" className="admin-settings-section"><summary>{t("Embed avanzato", "Advanced embed")}</summary>
       {/* --- EMBEDDED CODE --- */}
       <div className="mt-8">
@@ -1737,6 +886,8 @@ export default function Settings() {
       </div>
 
       </details>
+      )}
+      {section==="advanced" && (
       <details id="testimonials" className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
       {/* --- NOSTR TESTIMONIALS --- */}
       <div className="mt-8">
@@ -1767,7 +918,9 @@ export default function Settings() {
       </div>
 
       </details>
-      <details id="shipping-rates" className="admin-settings-section"><summary>{t("Tariffe spedizione", "Shipping rates")}</summary>
+      )}
+      {section==="shipping-rates" && (
+        <section id="shipping-rates" className="admin-settings-section">
       {/* --- SHIPPING PRESET --- */}
       <div className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
@@ -1938,8 +1091,10 @@ export default function Settings() {
         </div>
       </div>
 
-      </details>
-      <details id="nostr" className="admin-settings-section"><summary>{t("Nostr e mance", "Nostr and tips")}</summary>
+        </section>
+      )}
+      {section==="nostr" && (
+        <section id="nostr" className="admin-settings-section">
       {/* --- NOSTR + LIGHTNING --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Nostr & Lightning", "Nostr & Lightning")}</div>
@@ -2110,8 +1265,10 @@ export default function Settings() {
         </div>
       </div>
 
-      </details>
-      <details id="email" className="admin-settings-section"><summary>{t("Firma email", "Email signature")}</summary>
+        </section>
+      )}
+      {section==="email" && (
+        <section id="email" className="admin-settings-section">
       {/* --- EMAIL: Signature only (credentials from .env) --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Email", "Email")}</div>
@@ -2132,8 +1289,10 @@ export default function Settings() {
         </div>
       </div>
 
-      </details>
-      <details id="notifications" className="admin-settings-section"><summary>{t("Notifiche", "Notifications")}</summary>
+        </section>
+      )}
+      {section==="notifications" && (
+        <section id="notifications" className="admin-settings-section">
       {/* --- NOTIFICATION TEMPLATES --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">
@@ -2304,189 +1463,12 @@ export default function Settings() {
         </div>
       </div>
 
-      </details>
+        </section>
+      )}
       </fieldset>
-      <StorefrontPreviewModal
-        open={previewOpen}
-        onClose={() => setPreviewOpen(false)}
-        settings={s}
-        t={t}
-      />
-    </div>
-  );
-}
-
-function StorefrontPreview({ settings, t }) {
-  const theme = ["dark", "ember", "light", "custom", "enhanced-light", "enhanced-dark"].includes(settings.themeChoice)
-    ? settings.themeChoice
-    : "dark";
-  const heroTitle = !settings.logo
-    ? (settings.storeName || t("Your Shop Name", "Your Shop Name"))
-    : "";
-  const aboutHtml = renderMarkdown(settings.aboutBody || "");
-  const shippingItems = [settings.shippingBullet1, settings.shippingBullet2, settings.shippingBullet3].filter(Boolean);
-  const commissionTitle = settings.commissionTitle || t("Commissioni & Contatti", "Commissions & Contact");
-  const commissionBody = settings.commissionBody || t("Disponibile per commissioni: raccontami la tua idea e ti rispondo con opzioni.", "Open to custom requests - share your idea and I will reply with options.");
-  const commissionCtaLabel = settings.commissionCtaLabel || t("Scrivici", "Write to us");
-  const commissionCtaHref = settings.commissionCtaHref || "/about";
-  const gridTitle = settings.productsHeading || t("Opere in evidenza", "Featured products");
-
-  const previewLogo =
-    theme === "light" || theme === "enhanced-light"
-      ? (settings.logoLight || settings.logoDark || settings.logo)
-      : (settings.logoDark || settings.logo || settings.logoLight);
-  const tokens = mergeThemeTokens(settings.themeTokens);
-  const customStyle = theme === "custom"
-    ? {
-        "--ct-accent": tokens.accent,
-        "--ct-accentSoft": tokens.accentSoft,
-        "--ct-surface": tokens.surface,
-        "--ct-surfaceAlt": tokens.surfaceAlt,
-        "--ct-text": tokens.text,
-        "--ct-muted": tokens.muted,
-        "--ct-border": tokens.border
-      }
-    : undefined;
-
-  return (
-    <div
-      data-theme={theme}
-      style={customStyle}
-      className="theme-preview rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4"
-    >
-      <div className="flex items-center gap-3">
-        <div className="text-lg font-semibold">{t("Anteprima live", "Live preview")}</div>
-        <div className="text-xs text-white/60">{t("Aggiornata in tempo reale mentre compili.", "Updates live while you edit.")}</div>
-      </div>
-
-      <div className="space-y-3">
-        <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4">
-          <div className="text-sm text-white/60">{t("Hero", "Hero")}</div>
-          {previewLogo ? (
-            <div className="mb-2 flex justify-start">
-              <img
-                src={previewLogo}
-                alt="logo preview"
-                className="max-h-12 w-auto object-contain"
-              />
-            </div>
-          ) : null}
-          {heroTitle ? (
-            <div className="text-2xl font-semibold">{heroTitle}</div>
-          ) : null}
-          <Masthead settings={settings} />
-        </div>
-
-        {(settings.aboutTitle || settings.aboutBody) && (
-          <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4 space-y-2">
-            <div className="text-sm text-white/60">{t("About", "About")}</div>
-            <div className="font-semibold">{settings.aboutTitle || t("About title", "About title")}</div>
-            {settings.contactNote ? (
-              <div className="text-sm text-white/60">{settings.contactNote}</div>
-            ) : null}
-            {settings.aboutImage ? (
-              <img
-                src={settings.aboutImage}
-                alt="about preview"
-                className="h-16 w-16 rounded-xl object-cover ring-1 ring-white/10"
-              />
-            ) : null}
-            {aboutHtml ? (
-              <div
-                className="text-sm text-white/80 prose-invert prose prose-sm max-w-none"
-                dangerouslySetInnerHTML={{ __html: aboutHtml }}
-              />
-            ) : (
-              <div className="text-sm text-white/60">
-                {t("Aggiungi testo per vedere l'anteprima.", "Add text to see the preview.")}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4 space-y-3">
-          <div className="text-sm text-white/60">{t("Griglia prodotti", "Product grid")}</div>
-          <div className="text-xl font-semibold">{gridTitle}</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {Array.from({ length: 3 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl bg-slate-950 ring-1 ring-white/10 overflow-hidden"
-                aria-hidden
-              >
-                <div className="aspect-[4/3] bg-slate-800" />
-                <div className="p-3 space-y-2">
-                  <div className="h-4 bg-slate-800 rounded" />
-                  <div className="h-3 bg-slate-800/80 rounded w-2/3" />
-                  <div className="h-3 bg-slate-800/70 rounded w-1/3" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {shippingItems.length > 0 && (
-          <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4 space-y-2">
-            <div className="text-sm text-white/60">{t("Spedizioni", "Shipping")}</div>
-            <div className="font-semibold">{settings.shippingTitle || t("Come spediamo", "How we ship")}</div>
-            <ul className="list-disc ml-5 text-sm text-white/80 space-y-1">
-              {shippingItems.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4 space-y-2">
-          <div className="text-sm text-white/60">{t("Commissioni / Contatti", "Commissions / Contact")}</div>
-          <div className="font-semibold">{commissionTitle}</div>
-          <div className="text-sm text-white/70 whitespace-pre-wrap">{commissionBody}</div>
-          <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-indigo-500/80 text-white w-fit">
-            {commissionCtaLabel}
-            <span aria-hidden>→</span>
-          </div>
-          <div className="text-[11px] text-white/50 break-all">{commissionCtaHref}</div>
-        </div>
-
-        <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-4">
-          <div className="text-sm text-white/60">{t("Footer", "Footer")}</div>
-          <div className="text-sm text-white/80">© {new Date().getFullYear()} {settings.storeName || t("Your Shop Name", "Your Shop Name")}</div>
-          {settings.contactNote ? (
-            <div className="text-xs text-white/60 mt-1">{settings.contactNote}</div>
-          ) : null}
-        </div>
+      {live && <LiveView s={s} language={lang} section={section}/>}
       </div>
     </div>
-  );
-}
-
-function StorefrontPreviewModal({ open, onClose, settings, t }) {
-  const dialog = React.useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, [open]);
-  if (!open) return null;
-  return (
-    <dialog ref={dialog} onCancel={onClose} aria-label={t("Anteprima store", "Store preview")}
-      className="m-auto bg-transparent text-inherit w-full max-w-5xl backdrop:bg-black/70">
-
-      <div className="relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 sm:p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="text-lg font-semibold">{t("Anteprima store", "Store preview")}</div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 text-sm"
-          >
-            {t("Chiudi", "Close")}
-          </button>
-        </div>
-        <StorefrontPreview settings={settings} t={t} />
-      </div>
-    </dialog>
   );
 }
 

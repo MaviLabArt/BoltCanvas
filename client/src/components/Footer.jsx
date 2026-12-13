@@ -1,13 +1,14 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
+import { label } from "../store/atelier.js";
 import { useSettings } from "../store/settings.jsx";
 
 export default function Footer() {
   const { settings: s } = useSettings();
   const { language } = useStorefrontLanguage();
   const name = s?.storeName || "";
-  const note = s?.contactNote || "";
+  const note = (language==="it" && s?.contactNoteIt) || s?.contactNote || "";
   const year = new Date().getFullYear();
   return (
     <footer className="footer bc-store-footer">
@@ -21,6 +22,9 @@ export default function Footer() {
           )}
         </div>
         {note && <div className="bc-footer-note">{note}</div>}
+        {s?.atelier?.footerLink && <a href={s.atelier.footerLink} target="_blank" rel="noopener noreferrer">
+          {label(s.atelier, language, "footer", s.atelier.footerLink)}
+        </a>}
         <div className="bc-footer-project">
           <span>Powered by Bancarella · Open source</span>
           <a

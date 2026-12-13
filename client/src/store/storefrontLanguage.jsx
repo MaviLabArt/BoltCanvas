@@ -1,22 +1,30 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 
+import { SettingsContext, useSettings } from "./settings.jsx";
+import { inFrame, localize } from "./atelier.js";
+
 const STORAGE_KEY = "ls-storefront-language";
 const StorefrontLanguageContext = createContext(null);
 
 function readLanguage() {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return saved === "it" || saved === "en" ? saved : "en";
+    return saved || "en";
   } catch {
     return "en";
   }
 }
 
 export function StorefrontLanguageProvider({ children }) {
-  const [language, setLanguageState] = useState(readLanguage);
+  const context = useSettings();
+  const secondary = context.settings?.atelier?.secondary ?? "it";
+  const [selected, setLanguageState] = useState(readLanguage);
+  const language = context.draft?.language || (secondary && selected === secondary ? secondary : "en");
+  const localized = useMemo(() => ({ ...context, settings: localize(context.settings, language) }), [context, language]);
 
   const setLanguage = (next) => {
-    if (next !== "en" && next !== "it") return;
+    if (next !== "en" && next !== secondary) return;
+    if (inFrame) return;
     setLanguageState(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
@@ -29,11 +37,11 @@ export function StorefrontLanguageProvider({ children }) {
     document.documentElement.lang = language;
   }, [language]);
 
-  const value = useMemo(() => ({ language, setLanguage }), [language]);
+  const value = useMemo(() => ({ language, setLanguage }), [language, secondary]);
 
   return (
     <StorefrontLanguageContext.Provider value={value}>
-      {children}
+      <SettingsContext.Provider value={localized}>{children}</SettingsContext.Provider>
     </StorefrontLanguageContext.Provider>
   );
 }

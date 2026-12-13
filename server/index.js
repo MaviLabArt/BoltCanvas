@@ -1,5 +1,6 @@
 import { addImageProportions } from "./image-proportions.js";
 import "dotenv/config";
+import { validAtelier, validLink } from "./atelier.js";
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -1115,7 +1116,7 @@ app.get("/api/public-settings", async (req, res) => {
   const settings = Settings.getPublic();
     if (PREVIEW_MODE) {
       const previewFields = [
-        "storeName", "contactNote", "logo", "logoDark", "logoLight", "logoWidthDesktop", "logoWidthMobile", "favicon",
+        "coverPhoto", "atelier", "storeName", "contactNote", "logo", "logoDark", "logoLight", "logoWidthDesktop", "logoWidthMobile", "favicon",
         "productsHeading", "featuredProductId", "featuredProductId2",
         "heroLine", "heroEyebrow", "heroEyebrowIt",
         "heroTitleLine", "heroTitleLineIt", "heroTitleAccent", "heroTitleAccentIt",
@@ -1540,9 +1541,35 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // ---------------------------------------------------------------------
 // Admin: settings / products / orders
 // ---------------------------------------------------------------------
+app.get("/api/admin/overview", requireAdmin, (req, res) => {
+  res.set("Cache-Control", "no-store").json({
+    ...Settings.overview(),
+    studio: TEST_MODE || PREVIEW_MODE,
+    services: {
+      lightning: Boolean(PAYMENT_PROVIDER),
+      onchain: ONCHAIN_ENABLED,
+      nostr: Boolean(getShopPubkey()),
+      email: process.env.SMTP_ENABLED === "true",
+      ntfy: Boolean(NTFY_TOPIC)
+    }
+  });
+});
 app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), nostrShopPubkey: getShopPubkey() }));
 app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
-  // Persist all editable settings (incl. Nostr keys / relays / lightning address)
+  const { atelier, coverPhoto } = req.body || {};
+  if (coverPhoto !== undefined && (typeof coverPhoto !== "string" || coverPhoto.length > 4200000 ||
+      (coverPhoto && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(coverPhoto)))) {
+    return res.status(400).json({ error:"Invalid cover image" });
+  }
+  for (const key of ["heroPrimaryCtaHref", "heroSecondaryCtaHref"]) {
+    if (req.body?.[key] && !validLink(req.body[key])) return res.status(400).json({ error:"Invalid link" });
+  }
+  if (atelier !== undefined && !validAtelier(atelier)) {
+    return res.status(400).json({ error: "Invalid storefront settings" });
+  }
+  if (Object.keys(req.body || {}).some(key => /^(imap|smtp(?!Signature$)|xpub|lnurl|blink|btcpay|privateKey|nsec|paymentProvider)/i.test(key))) {
+    return res.status(400).json({ error: "Server configuration only" });
+  }
   const {
     storeName,
     contactNote,
@@ -1604,7 +1631,7 @@ app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
   try {
     res.json(
     Settings.setAll({
-      storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
+      coverPhoto, atelier, storeName, contactNote, logo, logoDark, logoLight, logoWidthDesktop, logoWidthMobile, favicon, productsHeading, featuredProductId, featuredProductId2, heroLine,
       heroEyebrow, heroEyebrowIt, heroTitleLine, heroTitleLineIt, heroTitleAccent, heroTitleAccentIt, heroDescription, heroDescriptionIt, heroPrimaryCtaLabel, heroPrimaryCtaLabelIt, heroPrimaryCtaHref, heroSecondaryCtaLabel, heroSecondaryCtaLabelIt, heroSecondaryCtaHref, manifestoQuote, manifestoQuoteIt, brandCaption, brandCaptionIt, radiusScale,
       displayFont, bodyFont,
       aboutTitle, aboutBody, aboutImage, aboutTitleIt, aboutEyebrow, aboutEyebrowIt, aboutIntro, aboutIntroIt, aboutNoteHeading, aboutNoteHeadingIt, aboutBodyIt, contactNoteIt, heroPhotoCaption, heroPhotoCaptionIt, heroPhotoSignature, heroPhotoSignatureIt,
