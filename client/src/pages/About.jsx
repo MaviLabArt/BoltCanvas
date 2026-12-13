@@ -179,11 +179,12 @@ export default function About() {
         </div>
 
         {/* --- Lightning Zaps --- */}
-        {!PREVIEW_MODE && s.lightningAddress ? (
-          <div className="bc-about-zap">
-            <div className="flex items-center gap-3">
-              <div className="text-lg font-semibold">{tx("Send a Zap", "Invia uno Zap")} ⚡</div>
-            </div>
+        {s.lightningAddress?.trim() ? (
+          <details className="bc-about-zap">
+            <summary className="cursor-pointer">{tx("Leave a tip in sats", "Lascia una mancia in sats")} ⚡</summary>
+            {PREVIEW_MODE ? (
+              <p>{tx("Preview only. Payments are disabled.", "Solo anteprima. Pagamenti disattivati.")}</p>
+            ) : <>
             <div className="mt-2 text-white/80">
               {tx("Lightning Address:", "Indirizzo Lightning:")} <span className="font-semibold">{s.lightningAddress}</span>
             </div>
@@ -192,7 +193,7 @@ export default function About() {
                 onClick={openZap}
                 className="button-dark"
               >
-                {tx("Zap now", "Invia uno Zap")}
+                {tx("Shop invoice", "Fattura del negozio")}
               </button>
               {/* Basic deep link for wallets that support lightning:you@domain */}
               <a
@@ -207,7 +208,8 @@ export default function About() {
             <div className="mt-4">
               <QR value={s.lightningAddress} size={180} className="inline-block" />
             </div>
-          </div>
+            </>}
+          </details>
         ) : null}
       </div>
 

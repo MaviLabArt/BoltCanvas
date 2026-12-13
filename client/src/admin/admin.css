@@ -578,3 +578,92 @@
 .admin-overview-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px;}
 .admin-overview-link {display:flex;flex-direction:column;gap:8px;padding:24px;border:1px solid var(--admin-border);border-radius:12px;background:var(--admin-surface-raised);color:var(--admin-text);text-decoration:none;}
 .admin-overview-link span {color:var(--admin-muted);font-size:.9rem;}
+
+/* Keep editing and saving within reach even in long settings panels. */
+.admin-shell .atelier-settings { max-width: 64rem; overflow-wrap: anywhere; }
+.admin-shell .atelier-save, .admin-shell .atelier-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.admin-shell .atelier-save {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: .65rem;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-radius: 1rem;
+}
+.admin-shell .atelier-save select {
+  flex: 1 1 10rem;
+  min-width: 0;
+  width: 100%;
+  border-radius: .65rem;
+  padding: .65rem;
+}
+.admin-shell .atelier-save p { width: 100%; font-size: .83rem; color: var(--admin-accent); }
+.admin-shell .atelier-save p:empty { display: none; }
+.admin-shell .atelier-save [role=alert] { color: #ffb4a1; }
+.admin-shell .atelier-save button, .admin-shell .atelier-tools button {
+  min-height: 44px;
+  padding: .55rem .85rem;
+  border-radius: .65rem;
+  border: 1px solid var(--admin-border);
+}
+.admin-shell .atelier-tools button[aria-pressed=true] {
+  background: var(--admin-accent);
+  color: var(--admin-bg);
+}
+.admin-shell .admin-settings-section { scroll-margin-top: 8rem; }
+.admin-shell .admin-settings-section :is(input,textarea,select) { max-width: 100%; min-width: 0; scroll-margin-top: 9rem; }
+.admin-shell .admin-settings-section :is(div,label) { min-width: 0; }
+.admin-shell .atelier-editor { margin-block: 1rem; }
+.admin-shell .atelier-editor p { color: var(--admin-muted); font-size: .85rem; margin-block: .6rem; }
+.admin-shell .atelier-editor :is(input,textarea) {
+  display: block;
+  width: 100%;
+  padding: .8rem;
+  margin-top: .5rem;
+  border: 1px solid var(--admin-border);
+  border-radius: .75rem;
+}
+.admin-shell .atelier-editor textarea { min-height: 7rem; }
+.admin-shell .atelier-draft {
+  padding: clamp(.85rem, 3vw, 2rem);
+  margin: 1rem 0;
+  background: #222421;
+  border-radius: 1rem;
+  color: #f5f0e6;
+  overflow-wrap: anywhere;
+}
+.admin-shell .atelier-draft > * {
+  display: block;
+  max-width: 100%;
+  padding: .45rem;
+  text-align: left;
+  border-radius: .4rem;
+}
+.admin-shell .atelier-draft [aria-pressed=true] { outline: 1px dashed var(--admin-accent); }
+.admin-shell .atelier-draft .heroEyebrow { letter-spacing: .14em; text-transform: uppercase; font-size: .76rem; }
+.admin-shell .atelier-draft :is(.heroTitleLine,.heroTitleAccent) {
+  font: 500 clamp(1.6rem, 4vw, 3.2rem)/1.05 var(--font-display, serif);
+}
+.admin-shell .atelier-draft .heroTitleAccent { color: #e19b75; font-style: italic; }
+.admin-shell .atelier-draft .heroDescription { max-width: min(100%, 55ch); margin-block: .7rem; }
+.admin-shell .atelier-draft :is(.heroPrimaryCtaLabel,.heroSecondaryCtaLabel) {
+  display: inline-block;
+  padding: .75rem;
+  font-size: .9rem;
+}
+.admin-shell .atelier-draft .heroPrimaryCtaLabel { color: #222421; background: #f5f0e6; }
+@media (max-width: 600px) {
+  .admin-shell .atelier-save select { flex-basis: 100%; }
+  .admin-shell .atelier-save button { flex: 1; }
+  .admin-shell .admin-settings-section { padding: .75rem; scroll-margin-top: 11rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell :is(button,a):hover { transform: none !important; }
+}

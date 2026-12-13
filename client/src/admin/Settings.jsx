@@ -1,5 +1,8 @@
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
+import { settingsChanges } from "./settingsChanges.js";
+import Masthead from "./Masthead.jsx";
+import { useSettings } from "../store/settings.jsx";
 import api from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
 import MarkdownEditor from "./components/MarkdownEditor.jsx";
@@ -60,11 +63,27 @@ function mergeThemeTokens(raw) {
 
 export default function Settings() {
   const { t } = useAdminI18n();
-  const [featuredProducts, setFeaturedProducts] = useState([]);
+  const { refresh } = useSettings();
+  const [ready, setReady] = useState(false);
+  const [saved, setSaved] = useState(null);
+  const [featuredProducts, setFeaturedProducts] = useState(null);
+  const [catalogError, setCatalogError] = useState(false);
   useEffect(() => {
-    api.get("/admin/products")
-      .then((r) => setFeaturedProducts(Array.isArray(r.data) ? r.data : (Array.isArray(r.data?.products) ? r.data.products : [])))
-      .catch(() => setFeaturedProducts([]));
+    const controller = new AbortController();
+    async function loadChoices() {
+      const choices = [];
+      for (let page = 1; ; page++) {
+        const { data } = await api.get("/admin/products", {
+          params: { page, pageSize: 100 }, signal: controller.signal
+        });
+        if (!Array.isArray(data.items) || !Number.isInteger(data.totalPages)) throw new Error();
+        choices.push(...data.items.filter(p => !p.hidden && p.available && p.artworkStatus === "for_sale"));
+        if (page >= data.totalPages) break;
+      }
+      if (!controller.signal.aborted) setFeaturedProducts(choices);
+    }
+    loadChoices().catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
+    return () => controller.abort();
   }, []);
   const [s, setS] = useState({
     storeName: "Your Shop Name",
@@ -237,17 +256,41 @@ export default function Settings() {
   }, [continentPrices, overrides, s.shippingDomesticPriceSats, t]);
 
   useEffect(() => {
-    api.get("/admin/settings").then((r) => {
-      const hydrated = hydrateSimplePresetFromZones(r.data || {});
-      const { nostrBlockedHashtags: _ignoredBlockedHashtags, ...rest } = hydrated;
-      setS((prev) => ({
-        ...prev,
-        ...rest,
-        themeTokens: mergeThemeTokens(rest.themeTokens),
-        shippingMode: "simple"
-      }));
+    const controller = new AbortController();
+    api.get("/admin/settings", { signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      if (!data || typeof data.storeName !== "string") throw new Error();
+      const { nostrBlockedHashtags: ignored, ...rest } = hydrateSimplePresetFromZones(data);
+      const initial = { ...s, ...rest, themeTokens: mergeThemeTokens(rest.themeTokens), shippingMode: "simple" };
+      setS(initial);
+      setSaved(initial);
+      setReady(true);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("load");
     });
+    return () => controller.abort();
   }, []);
+
+  const dirty = saved !== null && saved !== s;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = event => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    const guard = event => {
+      const link = event.target.closest?.(".admin-shell a[href]");
+      if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || event.button !== 0 || event.defaultPrevented) return;
+      if (!window.confirm(t("Uscire senza salvare le modifiche?", "Leave without saving changes?"))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
+  }, [dirty, t]);
 
   const addOverride = () => {
     setS((prev) => ({
@@ -361,7 +404,10 @@ export default function Settings() {
   }
 
   async function save() {
+    if (!ready || saving) return;
     if (validation.hasErrors) {
+      document.getElementById("shipping-rates").open = true;
+      document.getElementById("shipping-rates").scrollIntoView();
       setMessage("");
       setError(t("Correggi i campi evidenziati prima di salvare.", "Fix the highlighted fields before saving."));
       return;
@@ -445,13 +491,13 @@ export default function Settings() {
         shippingOverrides: normalizedOverrides,
         themeTokens: mergeThemeTokens(s.themeTokens)
       };
-      const r = await api.put("/admin/settings", payload);
+      const changes = settingsChanges(saved, s, payload);
+      const r = await api.put("/admin/settings", changes);
       const hydrated = hydrateSimplePresetFromZones(r.data || {});
-      setS((prev) => ({
-        ...prev,
-        ...hydrated,
-        themeTokens: mergeThemeTokens(hydrated.themeTokens)
-      }));
+      const next = { ...s, ...hydrated, themeTokens: mergeThemeTokens(hydrated.themeTokens) };
+      setS(next);
+      setSaved(next);
+      void refresh();
       setMessage(t("Impostazioni salvate.", "Settings saved."));
     } catch (e) {
       const msg =
@@ -464,11 +510,46 @@ export default function Settings() {
     }
   }
 
-  return (
-    <div className="rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10 max-w-5xl">
-      <div className="text-lg font-semibold">{t("La tua vetrina e preferenze", "Your storefront and preferences")}</div>
+  if (!ready) return error
+    ? <p role="alert">{t("Impostazioni non disponibili. Ricarica la pagina.", "Settings unavailable. Reload the page.")}</p>
+    : <p role="status">{t("Caricamento…", "Loading…")}</p>;
 
-      <details open className="admin-settings-section"><summary>{t("Homepage e identità", "Homepage and identity")}</summary>
+  return (
+    <div className="atelier-settings">
+      <div className="atelier-save">
+        <select value="" aria-label={t("Vai alla sezione", "Jump to section")}
+          onChange={event => {
+            const panel = document.getElementById(event.target.value);
+            if (!panel) return;
+            panel.open = true;
+            panel.querySelector("summary").focus({ preventScroll: true });
+            panel.scrollIntoView();
+          }}>
+          <option value="">{t("Vai alla sezione…", "Jump to section…")}</option>
+          <option value="home">{t("Homepage e identità", "Homepage and identity")}</option>
+          <option value="logo">{t("Identità e logo", "Identity and logo")}</option>
+          <option value="actions">{t("Inviti all’azione", "Calls to action")}</option>
+          <option value="theme">{t("Aspetto e tipografia", "Appearance and typography")}</option>
+          <option value="purchase">{t("Etichette acquisto", "Purchase labels")}</option>
+          <option value="about">{t("Pagina About", "About page")}</option>
+          <option value="shipping">{t("Testi spedizioni", "Shipping content")}</option>
+          <option value="contact">{t("Commissioni e contatti", "Commissions and contact")}</option>
+          <option value="embed">{t("Embed avanzato", "Advanced embed")}</option>
+          <option value="testimonials">{t("Testimonianze", "Testimonials")}</option>
+          <option value="shipping-rates">{t("Tariffe spedizione", "Shipping rates")}</option>
+          <option value="nostr">{t("Nostr e mance", "Nostr and tips")}</option>
+          <option value="email">{t("Firma email", "Email signature")}</option>
+          <option value="notifications">{t("Notifiche", "Notifications")}</option>
+        </select>
+        <button type="button" onClick={() => setPreviewOpen(true)}>{t("Anteprima", "Preview")}</button>
+        <AsyncButton onClick={save} loading={saving} disabled={!dirty}
+          busyText={t("Salvo…", "Saving…")}>{t("Salva", "Save")}</AsyncButton>
+        {error ? <p role="alert">{error}</p> : <p role="status">{dirty
+          ? t("Modifiche da salvare", "Unsaved changes") : message}</p>}
+      </div>
+      <fieldset disabled={saving} className="min-w-0">
+      <details open id="home" className="admin-settings-section"><summary>{t("Homepage e identità", "Homepage and identity")}</summary>
+      <Masthead settings={s} update={(key, value) => setS(prev => ({ ...prev, [key]: value }))} />
       <div className="mt-4 grid gap-3">
         <input
           className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
@@ -499,6 +580,7 @@ export default function Settings() {
             {t("Opere selezionate", "Selected artwork")}
           </label>
 
+          {catalogError && <p role="alert">{t("Catalogo non disponibile", "Catalogue unavailable")}</p>}
           {["featuredProductId", "featuredProductId2"].map((field, index) => {
             const otherField = index === 0
               ? "featuredProductId2"
@@ -506,7 +588,7 @@ export default function Settings() {
 
             const current = String(s[field] || "");
 
-            const choices = featuredProducts.filter((p) =>
+            const choices = (featuredProducts || []).filter((p) =>
               p.available &&
               p.artworkStatus === "for_sale" &&
               String(p.id) !== String(s[otherField] || "")
@@ -522,6 +604,7 @@ export default function Settings() {
                 </label>
 
                 <select
+                  disabled={!featuredProducts}
                   id={field}
                   className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
                   value={current}
@@ -551,6 +634,9 @@ export default function Settings() {
                     </option>
                   ))}
                 </select>
+                {choices.filter(p => String(p.id) === current && p.mainImageThumbUrl).map(p =>
+                  <img key={p.id} src={p.mainImageThumbUrl} alt={p.title} className="mt-2 max-h-36 max-w-full object-contain" />
+                )}
               </div>
             );
           })}
@@ -572,138 +658,6 @@ export default function Settings() {
         />
 
         <div className="mt-5 border-t border-white/10 pt-5">
-          <h3 className="mb-3 text-sm font-semibold text-white">
-            {t("Masthead della homepage", "Homepage masthead")}
-          </h3>
-          <p className="mb-4 text-xs text-white/55">
-            {t("Ogni campo è indipendente. I campi vuoti non vengono mostrati.", "Each field is independent. Empty fields are not displayed.")}
-          </p>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Sopratitolo (EN)", "Eyebrow (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroEyebrow || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroEyebrow: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Sopratitolo (IT)", "Eyebrow (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroEyebrowIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroEyebrowIt: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Titolo principale (EN)", "Main title (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroTitleLine || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroTitleLine: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Titolo principale (IT)", "Main title (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroTitleLineIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroTitleLineIt: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Accento titolo (EN)", "Title accent (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroTitleAccent || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroTitleAccent: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Accento titolo (IT)", "Title accent (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroTitleAccentIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroTitleAccentIt: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Descrizione (EN)", "Description (EN)") }</label>
-            <textarea
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroDescription || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroDescription: e.target.value }))}
-              rows="3"
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Descrizione (IT)", "Description (IT)") }</label>
-            <textarea
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroDescriptionIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroDescriptionIt: e.target.value }))}
-              rows="3"
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA principale (EN)", "Primary CTA label (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroPrimaryCtaLabel || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaLabel: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA principale (IT)", "Primary CTA label (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroPrimaryCtaLabelIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaLabelIt: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Destinazione CTA principale", "Primary CTA destination") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroPrimaryCtaHref || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroPrimaryCtaHref: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA secondaria (EN)", "Secondary CTA label (EN)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroSecondaryCtaLabel || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaLabel: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Etichetta CTA secondaria (IT)", "Secondary CTA label (IT)") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroSecondaryCtaLabelIt || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaLabelIt: e.target.value }))}
-
-            />
-          </div>
-          <div className="mb-3">
-            <label className="mb-1 block text-sm text-white/70">{t("Destinazione CTA secondaria", "Secondary CTA destination") }</label>
-            <input
-              className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-              value={s.heroSecondaryCtaHref || ""}
-              onChange={(e) => setS((prev) => ({ ...prev, heroSecondaryCtaHref: e.target.value }))}
-
-            />
-          </div>
           <label className="flex items-center gap-3 mb-4">
             <input
               type="checkbox"
@@ -790,7 +744,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Identità e logo", "Identity and logo")}</summary>
+      <details id="logo" className="admin-settings-section"><summary>{t("Identità e logo", "Identity and logo")}</summary>
       {/* Logo */}
       <div className="mt-6 flex flex-col gap-3">
         <div className="text-sm text-white/70">
@@ -1018,7 +972,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Inviti all’azione", "Calls to action")}</summary>
+      <details id="actions" className="admin-settings-section"><summary>{t("Inviti all’azione", "Calls to action")}</summary>
       {/* --- HERO CTA --- */}
       <div className="mt-6 grid sm:grid-cols-2 gap-3">
         <div>
@@ -1048,7 +1002,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Aspetto e tipografia", "Appearance and typography")}</summary>
+      <details id="theme" className="admin-settings-section"><summary>{t("Aspetto e tipografia", "Appearance and typography")}</summary>
       {/* --- THEME SELECTOR --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">Tema</div>
@@ -1243,7 +1197,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Etichette acquisto", "Purchase labels")}</summary>
+      <details id="purchase" className="admin-settings-section"><summary>{t("Etichette acquisto", "Purchase labels")}</summary>
       {/* --- ARTWORK PURCHASE LABELS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1344,7 +1298,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Pagina About", "About page")}</summary>
+      <details id="about" className="admin-settings-section"><summary>{t("Pagina About", "About page")}</summary>
       {/* --- ABOUT --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">{t("Sezione “About”", "“About” section")}</div>
@@ -1568,7 +1522,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Testi spedizioni", "Shipping content")}</summary>
+      <details id="shipping" className="admin-settings-section"><summary>{t("Testi spedizioni", "Shipping content")}</summary>
       {/* --- SHIPPING BULLETS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1630,7 +1584,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Commissioni e contatti", "Commissions and contact")}</summary>
+      <details id="contact" className="admin-settings-section"><summary>{t("Commissioni e contatti", "Commissions and contact")}</summary>
       {/* --- COMMISSION CALLOUT --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1759,7 +1713,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Embed avanzato", "Advanced embed")}</summary>
+      <details id="embed" className="admin-settings-section"><summary>{t("Embed avanzato", "Advanced embed")}</summary>
       {/* --- EMBEDDED CODE --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1783,7 +1737,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
+      <details id="testimonials" className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
       {/* --- NOSTR TESTIMONIALS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1813,7 +1767,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Tariffe spedizione", "Shipping rates")}</summary>
+      <details id="shipping-rates" className="admin-settings-section"><summary>{t("Tariffe spedizione", "Shipping rates")}</summary>
       {/* --- SHIPPING PRESET --- */}
       <div className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
@@ -1985,7 +1939,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Nostr e mance", "Nostr and tips")}</summary>
+      <details id="nostr" className="admin-settings-section"><summary>{t("Nostr e mance", "Nostr and tips")}</summary>
       {/* --- NOSTR + LIGHTNING --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Nostr & Lightning", "Nostr & Lightning")}</div>
@@ -2138,9 +2092,10 @@ export default function Settings() {
               setS({ ...s, nostrBlockedPubkeys: parseListInput(e.target.value) })
             }
           />
-          <input
-            className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
-            placeholder="Lightning Address for Zaps (e.g. you@blink.sv)"
+          <label htmlFor="tip-address">{t("Indirizzo Lightning per le mance", "Lightning address for tips")}</label>
+          <p>{t("Visibile nella pagina About. Il link al wallet e il QR usano questo indirizzo. Le fatture usano il provider del server.", "Shown on About. The wallet link and QR use this address. Invoices use the server provider.")}</p>
+          <input id="tip-address" className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
+            placeholder="artist@example.invalid"
             value={s.lightningAddress || ""}
             onChange={(e) =>
               setS({ ...s, lightningAddress: e.target.value })
@@ -2156,7 +2111,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Firma email", "Email signature")}</summary>
+      <details id="email" className="admin-settings-section"><summary>{t("Firma email", "Email signature")}</summary>
       {/* --- EMAIL: Signature only (credentials from .env) --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">{t("Email", "Email")}</div>
@@ -2178,7 +2133,7 @@ export default function Settings() {
       </div>
 
       </details>
-      <details className="admin-settings-section"><summary>{t("Notifiche", "Notifications")}</summary>
+      <details id="notifications" className="admin-settings-section"><summary>{t("Notifiche", "Notifications")}</summary>
       {/* --- NOTIFICATION TEMPLATES --- */}
       <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
         <div className="text-lg font-semibold mb-2">
@@ -2350,32 +2305,7 @@ export default function Settings() {
       </div>
 
       </details>
-      {message && (
-        <div className="mt-4 text-sm text-emerald-400">{message}</div>
-      )}
-      {error && (
-        <div className="mt-4 text-sm text-rose-400">{error}</div>
-      )}
-
-      <AsyncButton
-        className="mt-4"
-        onClick={save}
-        busyText={t("Salvo...", "Saving...")}
-        loading={saving}
-      >
-        {t("Salva", "Save")}
-      </AsyncButton>
-
-      {/* Floating preview trigger */}
-      <button
-        type="button"
-        onClick={() => setPreviewOpen(true)}
-        className="fixed right-4 top-1/2 -translate-y-1/2 z-40 px-3 py-2 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500 shadow-lg ring-1 ring-white/20 text-sm font-semibold"
-        title={t("Anteprima live", "Live preview")}
-      >
-        {t("Anteprima live", "Live preview")}
-      </button>
-
+      </fieldset>
       <StorefrontPreviewModal
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
@@ -2393,7 +2323,6 @@ function StorefrontPreview({ settings, t }) {
   const heroTitle = !settings.logo
     ? (settings.storeName || t("Your Shop Name", "Your Shop Name"))
     : "";
-  const heroLine = settings.heroLine || t("Pezzi curati per te, spediti con attenzione.", "Quality pieces made for you and shipped with care.");
   const aboutHtml = renderMarkdown(settings.aboutBody || "");
   const shippingItems = [settings.shippingBullet1, settings.shippingBullet2, settings.shippingBullet3].filter(Boolean);
   const commissionTitle = settings.commissionTitle || t("Commissioni & Contatti", "Commissions & Contact");
@@ -2445,12 +2374,7 @@ function StorefrontPreview({ settings, t }) {
           {heroTitle ? (
             <div className="text-2xl font-semibold">{heroTitle}</div>
           ) : null}
-          {heroLine ? <div className="text-white/70 mt-1">{heroLine}</div> : null}
-          {settings.heroCtaLabel ? (
-            <div className="mt-3 inline-flex px-3 py-2 rounded-xl bg-indigo-500/80 text-xs text-white">
-              {settings.heroCtaLabel}
-            </div>
-          ) : null}
+          <Masthead settings={settings} />
         </div>
 
         {(settings.aboutTitle || settings.aboutBody) && (
@@ -2537,10 +2461,18 @@ function StorefrontPreview({ settings, t }) {
 }
 
 function StorefrontPreviewModal({ open, onClose, settings, t }) {
+  const dialog = React.useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+    <dialog ref={dialog} onCancel={onClose} aria-label={t("Anteprima store", "Store preview")}
+      className="m-auto bg-transparent text-inherit w-full max-w-5xl backdrop:bg-black/70">
+
       <div className="relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 sm:p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="text-lg font-semibold">{t("Anteprima store", "Store preview")}</div>
@@ -2554,7 +2486,7 @@ function StorefrontPreviewModal({ open, onClose, settings, t }) {
         </div>
         <StorefrontPreview settings={settings} t={t} />
       </div>
-    </div>
+    </dialog>
   );
 }
 

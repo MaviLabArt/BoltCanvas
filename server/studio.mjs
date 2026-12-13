@@ -122,9 +122,12 @@ handler = (req, res) => {
   const reject = () => res.writeHead(403, { "Content-Type": "application/json" })
     .end('{"error":"Disabled in local studio"}');
   const read = req.method === "GET" || req.method === "HEAD";
+  // Allow external links to the two landing pages, never cross-site API access.
+  const landing = req.method === "GET" && ["/", "/admin", "/admin/"].includes(req.url.split("?")[0])
+    && req.headers["sec-fetch-mode"] === "navigate" && req.headers["sec-fetch-dest"] === "document";
   if (req.headers.host !== "127.0.0.1:8080" ||
       ((!read || req.headers.origin !== undefined) && req.headers.origin !== origin) ||
-      req.headers["sec-fetch-site"] === "cross-site") return reject();
+      (req.headers["sec-fetch-site"] === "cross-site" && !landing)) return reject();
   res.setHeader("Content-Security-Policy",
     "connect-src 'self' ws://127.0.0.1:8080; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'");
   const path = req.url.split("?")[0];

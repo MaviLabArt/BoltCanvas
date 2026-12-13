@@ -103,7 +103,37 @@ function Tab({ to, end = false, children }) {
 }
 
 export function Overview() {
- const {t}=useAdminI18n();
- const items=[["products","Catalogo","Catalogue","Gestisci prodotti e disponibilità","Manage products and availability"],["orders","Ordini","Orders","Consulta gli ordini","Review orders"],["pricing","Prezzi","Pricing","Aggiorna i prezzi","Update prices"],["settings","Vetrina e preferenze","Storefront and preferences","Personalizza il negozio","Customize your shop"]];
- return <section className="admin-overview"><h2>{t("Il tuo negozio, in un solo luogo.","Your shop, in one place.")}</h2><p>{t("Cosa vuoi fare oggi?","What would you like to do today?")}</p><div className="admin-overview-grid">{items.map(([path,it,en,dit,den])=><Link key={path} to={path} className="admin-overview-link"><strong>{t(it,en)}</strong><span>{t(dit,den)}</span></Link>)}</div></section>;
+  const { t } = useAdminI18n();
+  const { settings } = useSettings();
+  const studio = import.meta.env.VITE_PREVIEW_MODE === "true";
+  const items = [
+    ["products", t("Catalogo", "Catalogue"), t("Aggiungi opere e gestisci la disponibilità", "Add artwork and manage availability")],
+    ["orders", t("Ordini", "Orders"), t("Consulta lo storico degli ordini", "Review order history")],
+    ["pricing", t("Prezzi", "Pricing"), t("Aggiorna i prezzi del catalogo", "Update catalogue prices")],
+    ["settings", t("Vetrina e preferenze", "Storefront and preferences"), t("Modifica testi, immagini e spedizioni", "Edit copy, images and shipping")]
+  ];
+
+  return (
+    <section className="admin-overview">
+      <h2>{t("Panoramica", "Overview")}</h2>
+      {studio && <p role="status">{t(
+        "Studio locale · Dati di prova. Pagamenti, email e invii Nostr disattivati.",
+        "Local studio · Test data. Payments, email and Nostr publishing disabled."
+      )}</p>}
+      <Link to="settings" className="admin-overview-link mb-4">
+        <strong>{t("Modifica la home", "Edit homepage")} ↗</strong>
+        <span className="text-xl">{settings?.heroTitleLine || "Art that holds"}{" "}
+          <em>{settings?.heroTitleAccent || "the light."}</em>
+        </span>
+      </Link>
+      <div className="admin-overview-grid">
+        {items.map(([path, label, description]) => (
+          <Link key={path} to={path} className="admin-overview-link">
+            <strong>{label}</strong>
+            <span>{description}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
 }
