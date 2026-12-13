@@ -98,6 +98,47 @@ The administration area is available at /admin.
 React, Vite, Tailwind CSS, Node.js, Express,
 SQLite, nostr-tools, Sharp and Vitest.
 
+### Server requirements and hosting
+
+For a small shop, choose an always-on Linux server with persistent local storage.
+Bancarella needs a running Node.js process to check payments. SQLite stores
+orders and product images in `shop.db`. Keep consistent backups off the server.
+
+| Suggested starting point | CPU | RAM | Persistent SSD |
+| --- | ---: | ---: | ---: |
+| Low traffic, frontend built elsewhere | 1 vCPU | 2 GB | 20 GB |
+| Small production shop, local builds and image processing | 2 vCPUs | 4 GB | 40 GB |
+
+These are estimates for the shop alone. Allow extra space for image growth,
+backups and a rollback copy. Size any self-hosted Bitcoin or Lightning node separately.
+
+<details>
+<summary>What we measured on Debian 13</summary>
+
+On 13 December 2026, we ran [`b69592e`](https://github.com/isolabellart/Bancarella/commit/b69592e062ff73db5f68285c9d8c7967b8e81cd9)
+on Debian 13 x86-64 with Node.js 24.24.0 pinned to one logical CPU.
+The synthetic catalogue contained 48 WebP images (1600 × 1200, 62.3 MiB database).
+Across three starts, the Node process peaked at 379–396 MiB RSS while serving
+pages, thumbnails and images with four concurrent requests. We did not set a RAM limit.
+This reading excludes the OS, proxy, builds, uploads and real payment traffic.
+
+</details>
+
+#### Free and low-cost options
+
+Monthly examples checked on 13 December 2026. Confirm regional availability,
+renewal prices, taxes and the cost of a domain, backups and outbound traffic.
+
+| Option | Monthly cost | Best fit |
+| --- | --- | --- |
+| [Oracle Cloud Always Free A1](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | €0 within the free quota | Trials. ARM64 availability varies, and Oracle can reclaim idle instances. Test native dependencies on ARM64 first. |
+| [OVHcloud VPS-1, Italy](https://www.ovhcloud.com/it/vps/) | From €3.81 + VAT (€4.65 incl. Italian VAT) | 2 vCores, 4 GB RAM and 40 GB NVMe. A good starting point for a small shop. |
+| [Hetzner Cloud CX23](https://www.hetzner.com/cloud/) | [€5.49](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/) + [€0.50 for primary IPv4](https://docs.hetzner.com/cloud/servers/primary-ips/overview/), excl. VAT | 2 vCPUs, 4 GB RAM and 40 GB storage. Prices for Germany and Finland. |
+
+Avoid static-only hosting and services with temporary disks. For example,
+[Render Free](https://render.com/docs/free) sleeps after inactivity and loses
+local SQLite changes on restart or redeploy.
+
 ### Installation
 
 Supported Node.js versions for the complete application:
@@ -183,9 +224,8 @@ Bancarella is under active development.
 Features must be validated on the relevant branch
 before being considered ready for production.
 
-The current integration work has passed 207 automated
-tests and a production frontend build in an isolated
-environment. Real payment and deployment validation
+At `b69592e`, 242 automated tests passed and the production
+frontend built successfully in an isolated environment. Real payment and deployment validation
 remain separate steps.
 
 ### Origins and license
@@ -302,6 +342,51 @@ L'area amministrativa è disponibile in /admin.
 React, Vite, Tailwind CSS, Node.js, Express,
 SQLite, nostr-tools, Sharp e Vitest.
 
+### Requisiti del server e hosting
+
+Per un piccolo negozio scegli un server Linux sempre acceso con disco locale
+persistente. Bancarella usa un processo Node.js attivo per controllare i pagamenti.
+SQLite conserva ordini e immagini dei prodotti in `shop.db`. Salva copie coerenti
+del database anche fuori dal server.
+
+| Configurazione consigliata | CPU | RAM | SSD persistente |
+| --- | ---: | ---: | ---: |
+| Basso traffico, frontend compilato altrove | 1 vCPU | 2 GB | 20 GB |
+| Piccolo negozio in produzione, compilazione ed elaborazione immagini sul server | 2 vCPU | 4 GB | 40 GB |
+
+Sono stime per il solo negozio. Lascia spazio per la crescita del catalogo,
+i backup e una copia della versione precedente. Se ospiti anche un nodo Bitcoin
+o Lightning, calcola a parte le risorse necessarie.
+
+<details>
+<summary>Cosa abbiamo misurato su Debian 13</summary>
+
+Il 13 dicembre 2026 abbiamo provato [`b69592e`](https://github.com/isolabellart/Bancarella/commit/b69592e062ff73db5f68285c9d8c7967b8e81cd9)
+su Debian 13 x86-64 con Node.js 24.24.0 limitato a una CPU logica.
+Il catalogo sintetico conteneva 48 immagini WebP da 1600 × 1200 pixel
+(database di 62,3 MiB). Su tre avvii, i picchi di memoria residente del processo
+Node sono stati di 379–396 MiB servendo pagine, miniature e immagini con quattro
+richieste simultanee. Non abbiamo imposto un limite alla RAM. La misura esclude
+sistema operativo, proxy, compilazione, caricamenti e pagamenti reali.
+
+</details>
+
+#### Hosting gratuito o economico
+
+Canoni mensili indicativi verificati il 13 dicembre 2026. Controlla disponibilità
+nella tua regione, rinnovo, imposte e costi di dominio, backup e traffico in uscita.
+
+| Servizio | Costo mensile | Quando sceglierlo |
+| --- | --- | --- |
+| [Oracle Cloud Always Free A1](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | 0 € entro le quote gratuite | Per le prove. La disponibilità varia e Oracle può recuperare le istanze inattive. Verifica prima le dipendenze native su ARM64. |
+| [OVHcloud VPS-1, Italia](https://www.ovhcloud.com/it/vps/) | Da 3,81 € + IVA (4,65 € IVA italiana inclusa) | 2 vCore, 4 GB di RAM e 40 GB NVMe. Una buona base per un piccolo negozio. |
+| [Hetzner Cloud CX23](https://www.hetzner.com/cloud/) | [5,49 €](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/) + [0,50 € per IPv4 primario](https://docs.hetzner.com/cloud/servers/primary-ips/overview/), IVA esclusa | 2 vCPU, 4 GB di RAM e 40 GB di disco. Prezzi per Germania e Finlandia. |
+
+Evita gli hosting per soli siti statici e i servizi con disco temporaneo.
+Per esempio, [Render Free](https://render.com/docs/free) si sospende dopo
+un periodo di inattività e perde le modifiche locali a SQLite a ogni riavvio
+o nuova distribuzione.
+
 ### Installazione
 
 Versioni Node.js supportate dall'applicazione completa:
@@ -391,9 +476,9 @@ Le funzionalità devono essere validate sul relativo
 branch prima di essere considerate pronte per
 la produzione.
 
-L'attuale integrazione ha superato 207 test automatici
-e una build del frontend di produzione in ambiente
-isolato. Il collaudo dei pagamenti reali e del deploy
+In ambiente isolato la versione `b69592e` ha superato
+242 test automatici e la compilazione del frontend per
+la produzione. Il collaudo dei pagamenti reali e del deploy
 rimane una fase separata.
 
 ### Origini e licenza
