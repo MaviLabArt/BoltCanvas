@@ -134,8 +134,8 @@ handler = (req, res) => {
   if (!path.startsWith("/api/")) return read ? dev.middlewares(req, res) : reject();
   const json = data => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   if (read && path === "/api/public-settings") {
-    return json({ ...Settings.getPublic(), nostrShopPubkey: "", nostrCommentsEnabled: false,
-      nostrCommentsReadOnly: true, homepageThoughtsEnabled: false });
+    return json({ ...Settings.getPublic(), studioLocal: true, nostrShopPubkey: "", nostrCommentsEnabled: false,
+      nostrCommentsReadOnly: true });
   }
   if (read && path === "/api/public/nostr-testimonials") return json({ testimonials: [] });
   if (read && path === "/api/public/preview-comments-settings") return json({ enabled: false });

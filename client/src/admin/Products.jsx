@@ -544,7 +544,7 @@ export default function Products({ create = false }) {
                         {p.hidden ? t("Mostra sul sito", "Show on site") : t("Nascondi", "Hide")}
                       </AsyncButton>
                       <AsyncButton
-                        className="bg-pink-900 hover:bg-pink-800 text-white"
+                        className="nostr-trigger"
                         busyText={t("Apro Nostr…", "Opening Nostr…")}
                         onClick={async () => {
                           const detail = await fetchProductDetail(p.id);
@@ -1304,15 +1304,15 @@ function TeaserModal({ initial, onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
+    <div className="nostr-dialog fixed inset-0 z-50 overflow-y-auto" aria-labelledby="teaser-title" role="dialog" aria-modal="true">
       <div className="fixed inset-0 bg-black/60 z-0" onClick={onClose} />
       <div className="relative z-10 flex min-h-full items-start justify-center p-4 sm:p-6">
-        <div className="w-full max-w-2xl mx-auto rounded-3xl bg-slate-900 ring-1 ring-white/10 p-6 max-h-[90vh] overflow-y-auto">
+        <div className="nostr-sheet">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <div className="text-lg font-semibold">{t("Teaser Nostr", "Nostr teaser")}</div>
+              <h2 id="teaser-title">{t("Teaser Nostr", "Nostr teaser")}</h2>
               <p className="text-sm text-white/60">
-                {t("Testo breve per Nostr (Kind-1).", "Short Nostr (Kind-1) note.")}
+                {initial.title}
               </p>
             </div>
             <button
@@ -1333,7 +1333,6 @@ function TeaserModal({ initial, onClose }) {
             publishing={teaserPublishing}
             message={teaserMessage}
             error={teaserError}
-            onClosePanel={onClose}
           />
         </div>
       </div>
@@ -1351,7 +1350,6 @@ function NostrTeaserPanel({
   publishing,
   message,
   error,
-  onClosePanel
 }) {
   const { t } = useAdminI18n();
   const lastPublished =
@@ -1365,22 +1363,10 @@ function NostrTeaserPanel({
   const livePreview = buildTeaserPreview(value);
 
   return (
-    <div className="rounded-3xl bg-fuchsia-950 ring-1 ring-fuchsia-400/40 p-5 space-y-4">
+    <div className="nostr-compose space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div>
-          <div className="text-lg font-semibold">{t("Teaser Nostr", "Nostr teaser")}</div>
-          <div className="text-xs text-white/60">{t("Testo breve da pubblicare come nota Kind-1.", "Short note to publish as Kind-1.")}</div>
-        </div>
+        <label htmlFor="nostr-copy">{t("Testo della nota","Note text")}</label>
         <div className="flex-1" />
-        {onClosePanel && (
-          <button
-            type="button"
-            className="px-3 py-2 rounded-xl bg-fuchsia-900/80 ring-1 ring-fuchsia-400/40 text-sm"
-            onClick={onClosePanel}
-          >
-            {t("Chiudi", "Close")}
-          </button>
-        )}
         <button
           type="button"
           className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/20 text-sm"
@@ -1392,8 +1378,8 @@ function NostrTeaserPanel({
 
       <div className="grid gap-3">
         <textarea
-          rows={8}
-          className="w-full px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10 font-mono text-sm"
+          id="nostr-copy" rows={6}
+          className="w-full px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10 text-sm"
           value={value.content}
           onChange={(e) => onChange({ content: e.target.value })}
           placeholder={t(
@@ -1441,13 +1427,13 @@ function NostrTeaserPanel({
               <img
                 src={imagePreview}
                 alt={t("Anteprima teaser", "Teaser preview")}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
                 loading="lazy"
               />
             </div>
           )}
-          <div>
-            <label className="block text-sm text-white/70 mb-1">{t("Relay personalizzati", "Custom relays")}</label>
+          <details className="nostr-relays">
+            <summary>{t("Relay personalizzati", "Custom relays")}</summary>
             <textarea
               rows={3}
               className="w-full px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
@@ -1456,13 +1442,16 @@ function NostrTeaserPanel({
               placeholder="wss://relay.example\nwss://altro.relay"
             />
             <div className="text-xs text-white/50 mt-1">
-              {t("Lascia vuoto per usare i relays di negozio.", "Leave blank to use store relays.")}
+              {t("Lascia vuoto per usare i relay del negozio.", "Leave blank to use store relays.")}
             </div>
-          </div>
+          </details>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      {import.meta.env.VITE_PREVIEW_MODE === "true" && <p className="text-sm">
+        {t("Studio salva la bozza sul Mac. La pubblicazione è disattivata.","Studio saves this draft on your Mac. Publishing is disabled.")}
+      </p>}
+      <div className="nostr-actions flex flex-wrap items-center gap-3">
         <AsyncButton onClick={onSave} loading={saving} busyText={t("Salvo teaser", "Saving teaser")}>
           {t("Salva teaser", "Save teaser")}
         </AsyncButton>

@@ -1,17 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { initialMenu, languages, label } from "../store/atelier.js";
 import { useAdminI18n } from "./i18n.jsx";
 
-export const sections = {
-  identity:["Identità","Identity"], navigation:["Menu","Menu"], appearance:["Aspetto","Appearance"],
-  intro:["Homepage","Homepage"], home:["In evidenza","Featured"], catalogue:["Catalogo","Catalogue"],
-  bio:["About","About"], commissions:["Commissioni","Commissions"], delivery:["Spedizioni","Shipping"],
-  footer:["Piè di pagina","Footer"], logo:["Logo","Logo"], advanced:["Avanzate","Advanced"]
-};
 export const preferencesList = {
   languages:["Lingue","Languages"], "shipping-rates":["Tariffe di spedizione","Shipping rates"],
   nostr:["Nostr e mance","Nostr and tips"], email:["Firma email","Email signature"],
-  notifications:["Notifiche","Notifications"]
+  notifications:["Notifiche","Notifications"], advanced:["Avanzate","Advanced"]
 };
 const fields = {
   identity:[["storeName","Nome del negozio","Shop name"],["brandCaption","Motto","Tagline"]],
@@ -32,11 +27,9 @@ const fields = {
   footer:[["contactNote","Nota di contatto","Contact note"]]
 };
 const publicKeys = [...Object.values(fields).flat().flatMap(([key]) => [key, key+"It"]),
-  "coverPhoto","atelier","logo","logoLight","logoDark","logoWidthDesktop","logoWidthMobile","aboutImage","displayFont","bodyFont",
+  "homepageThoughtsEnabled","coverPhoto","atelier","logo","logoLight","logoDark","logoWidthDesktop","logoWidthMobile","aboutImage","displayFont","bodyFont",
   "manifestoEnabled","featuredProductId","featuredProductId2","lightningAddress"];
-const paths = { catalogue:"/gallery", bio:"/about", commissions:"/commissions" };
-
-export function LiveView({ s, language, section }) {
+export function LiveView({ s, language, section, pages, selected, selectPage }) {
   const { t } = useAdminI18n();
   const frame = useRef(null);
   const area = useRef(null);
@@ -45,10 +38,11 @@ export function LiveView({ s, language, section }) {
   const [theme, setTheme] = useState(null);
   const [width, setWidth] = useState(0);
   const [ready, setReady] = useState(false);
-  const [page, setPage] = useState(null);
   const activeTheme = theme || s.atelier?.theme || "dark";
-  const path = page || paths[section] || "/";
-  useEffect(() => { setPage(null); }, [section]);
+  const page = pages.find(row => row.id === selected && row.section === section)
+    || pages.find(row => row.section === section && !["search","thoughts","testimonials"].includes(row.id));
+  const path = page?.path || "/";
+  const anchor = page?.anchor || (section==="home" ? "featured" : section==="footer" ? "footer" : "");
   useEffect(() => {
     const observe = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
     observe.observe(area.current);
@@ -62,8 +56,8 @@ export function LiveView({ s, language, section }) {
   useEffect(() => {
     if (!ready) return;
     const changes = Object.fromEntries(publicKeys.filter(k => Object.hasOwn(s,k)).map(k => [k,s[k]]));
-    frame.current.contentWindow.postMessage({ type:"atelier-draft", changes, language, theme:activeTheme, path }, location.origin);
-  }, [ready,s,language,activeTheme,path]);
+    frame.current.contentWindow.postMessage({ type:"atelier-draft", changes, language, theme:activeTheme, path, anchor }, location.origin);
+  }, [ready,s,language,activeTheme,path,anchor]);
   useEffect(() => {
     const escape = e => { if (e.key === "Escape") setWide(false); };
     window.addEventListener("keydown",escape);
@@ -73,17 +67,23 @@ export function LiveView({ s, language, section }) {
   const scale = Math.min(1, width / size);
   return <aside className={"live-view" + (wide ? " expanded" : "")}>
     <div className="desk-tools">
-      <select aria-label={t("Pagina","Page")} value={path} onChange={e => setPage(e.target.value)}>
-        <option value="/">Home</option><option value="/gallery">{t("Catalogo","Catalogue")}</option>
-        <option value="/about">About</option><option value="/commissions">{t("Commissioni","Commissions")}</option>
+      <select aria-label={t("Pagina","Page")} value={page?.id || ""} onChange={e => selectPage(e.target.value)}>
+        <option value="" disabled>{t("Scegli pagina","Choose page")}</option>
+        {pages.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
       </select>
       <button onClick={() => setMobile(!mobile)}>{mobile ? "Desktop" : "Mobile"}</button>
       <button onClick={() => setTheme(activeTheme==="dark"?"light":"dark")}>{activeTheme==="dark"?t("Chiaro","Light"):t("Scuro","Dark")}</button>
       <button onClick={() => setWide(!wide)}>{wide?t("Chiudi","Close"):t("Espandi","Expand")}</button>
     </div>
     <div className="live-area" ref={area}>
+      {page?.path === null && <div className="link-card">
+        <h3>{page.title}</h3>
+        <p>{t("Puoi modificare questo collegamento. La destinazione non viene caricata in Studio.",
+          "Edit this link here. Its destination is not loaded in Studio.")}</p>
+        <code>{s.atelier.menu.find(row => row.id === page.id)?.href}</code>
+      </div>}
       {!ready && <p role="status">{t("Caricamento…","Loading…")}</p>}
-      <iframe ref={frame} title={t("Anteprima negozio","Shop preview")} src="/?atelierPreview=1"
+      <iframe hidden={page?.path === null} ref={frame} title={t("Anteprima negozio","Shop preview")} src="/?atelierPreview=1"
         style={{width:size,height:Math.round((area.current?.clientHeight || 650)/(scale || 1)),
           transform:"scale("+scale+")", marginLeft:Math.max(0,(width-size)/2)}} />
     </div>
@@ -104,7 +104,7 @@ function Menu({ a, lang, patch, edit }) {
   return <>
     <p>{t("Trascina le voci o usa le frecce. Sul desktop le ultime sezioni informative restano nel menu laterale.",
       "Drag items or use arrows. On desktop information links stay in the drawer.")}</p>
-    {menu.map(({ id, hidden, href }, i) => <div key={id} className="menu-line" draggable
+    {menu.map(({ id, hidden, href }, i) => <div key={id} id={"menu-"+id} className="menu-line" draggable
       onDragStart={() => drag.current=i} onDragEnd={() => drag.current=null} onDragOver={e=>e.preventDefault()}
       onDrop={e => {e.preventDefault(); move(drag.current,i);}}>
       <div className="desk-tools">
@@ -116,6 +116,9 @@ function Menu({ a, lang, patch, edit }) {
       </div>
       <input aria-label={t("Etichetta ","Label ")+id} value={a.copy?.[lang]?.[id] || ""}
         placeholder={label(a,lang,id,href)} onChange={e=>edit(id,e.target.value)}/>
+      {["thoughts","testimonials"].includes(id) && <Link to={"/admin/dashboard/preferences?section="+(id==="thoughts"?"nostr":"advanced")}>
+        {id==="thoughts"?t("Preferenze → Nostr e mance","Preferences → Nostr and tips"):t("Preferenze → Avanzate","Preferences → Advanced")}
+      </Link>}
       {href!==undefined && <input aria-label="URL" value={href} placeholder="https://" onChange={e=>change(i,{href:e.target.value})}/>}
     </div>)}
     <button disabled={menu.length>=12} onClick={()=>patch({menu:[...menu,{id:"link"+Date.now(),hidden:false,href:"/"}]})}>
@@ -134,6 +137,17 @@ export function Editor({ section, s, setS, lang, pickAbout, pickCover }) {
   const update = data => setS(prev => ({...prev,...data}));
   const patch = data => update({atelier:{...a,...data}});
   const edit = (key,text) => patch({copy:{...a.copy,[lang]:{...a.copy?.[lang],[key]:text}}});
+  const link = a.menu?.find(row => row.id === section && section.startsWith("link"));
+  if (link) return <>
+    <label>{t("Nome nel menu","Menu label")}
+      <input value={a.copy?.[lang]?.[section] || ""} placeholder={label(a,lang,section,link.href)}
+        onChange={event => edit(section,event.target.value)}/>
+    </label>
+    <label>{t("Destinazione","Destination")}
+      <input value={link.href} onChange={event => patch({menu:a.menu.map(row =>
+        row.id===section ? {...row,href:event.target.value} : row)})}/>
+    </label>
+  </>;
   if (section==="navigation") return <Menu a={a} lang={lang} patch={patch} edit={edit}/>;
   if (section==="languages") return <label>{t("Seconda lingua del negozio","Second shop language")}
     <select value={a.secondary ?? "it"} onChange={e=>patch({secondary:e.target.value})}>

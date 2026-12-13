@@ -1,7 +1,9 @@
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { settingsChanges } from "./settingsChanges.js";
-import { Editor, LiveView, sections, preferencesList } from "./StudioEditor.jsx";
+import { Editor, LiveView, preferencesList } from "./StudioEditor.jsx";
+import { studioNavigation } from "./studioNavigation.js";
 import { useSettings } from "../store/settings.jsx";
 import api from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
@@ -198,11 +200,31 @@ export default function Settings({ preferences=false }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [section, setSection] = useState(preferences ? "languages" : "intro");
+  const { search } = useLocation();
+  const target = new URLSearchParams(search).get("section");
+  const [requested, requestSection] = useState(preferences
+    ? (Object.hasOwn(preferencesList,target) ? target : "languages")
+    : "intro");
+  const [selected, setSelected] = useState("");
+  function setSection(id) {
+    setSelected("");
+    requestSection(id);
+  }
   const [language, setLanguage] = useState("en");
   const secondary = s.atelier?.secondary ?? "it";
   const lang = secondary && language===secondary ? secondary : "en";
+  const { sections, pages } = studioNavigation(s,lang);
   const options = preferences ? preferencesList : sections;
+  const section = Object.hasOwn(options,requested) ? requested : "navigation";
+  function selectPage(id) {
+    const page = pages.find(row=>row.id === id);
+    if (!page) return;
+    requestSection(page.section);
+    setSelected(id);
+    if (page.section==="navigation") requestAnimationFrame(()=>{
+      document.getElementById("menu-"+id)?.scrollIntoView({block:"center"});
+    });
+  }
   const live = !preferences && import.meta.env.VITE_PREVIEW_MODE === "true";
   const validation = useMemo(() => {
     const errors = {
@@ -527,7 +549,7 @@ export default function Settings({ preferences=false }) {
     <div className="atelier-settings">
       <div className="atelier-save">
         <h1>{preferences?t("Preferenze","Preferences"):t("La vetrina","Storefront")}</h1>
-        {!preferences && secondary && ["intro","identity","navigation","catalogue","delivery","bio","commissions","footer"].includes(section) &&
+        {!preferences && secondary && (section.startsWith("link") || ["intro","identity","navigation","catalogue","delivery","bio","commissions","footer"].includes(section)) &&
           <div className="desk-tools">{["en",secondary].map(code=><button type="button" key={code}
             aria-pressed={lang===code} onClick={()=>setLanguage(code)}>{code.toUpperCase()}</button>)}</div>}
         <button type="button" disabled={!dirty || saving} onClick={()=>{
@@ -540,9 +562,12 @@ export default function Settings({ preferences=false }) {
       </div>
       <div className={live?"workspace-split":""}>
       <fieldset disabled={saving} className="workspace-fields">
-        <select aria-label={t("Sezione","Section")} value={section} onChange={event=>setSection(event.target.value)}>
+        {preferences ? <div className="preference-choices" role="group" aria-label={t("Preferenze","Preferences")}>
+          {Object.entries(options).map(([id,names]) =>
+            <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>{t(...names)}</button>)}
+        </div> : <select aria-label={t("Sezione","Section")} value={section} onChange={event=>setSection(event.target.value)}>
           {Object.entries(options).map(([id, names])=><option key={id} value={id}>{t(...names)}</option>)}
-        </select>
+        </select>}
         <div className="desk-fields">
           <Editor s={s} pickCover={async event=>{
             const file = event.target.files?.[0];
@@ -862,6 +887,15 @@ export default function Settings({ preferences=false }) {
         </section>
       )}
       {section==="advanced" && (
+        <details open id="panel-thoughts" className="admin-settings-section thoughts-panel">
+          <summary>Your thoughts!</summary>
+          <p>{s.homepageThoughtsEnabled ? t("Sezione abilitata in homepage","Enabled on homepage") : t("Sezione nascosta in homepage","Hidden on homepage")}</p>
+          <button type="button" className="desk-secondary" onClick={()=>setSection("nostr")}>
+            {t("Gestisci in Preferenze → Nostr e mance","Manage in Preferences → Nostr and tips")} ↗
+          </button>
+        </details>
+      )}
+      {section==="advanced" && (
       <details id="embed" className="admin-settings-section"><summary>{t("Embed avanzato", "Advanced embed")}</summary>
       {/* --- EMBEDDED CODE --- */}
       <div className="mt-8">
@@ -888,7 +922,7 @@ export default function Settings({ preferences=false }) {
       </details>
       )}
       {section==="advanced" && (
-      <details id="testimonials" className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
+      <details open id="panel-testimonials" className="admin-settings-section"><summary>{t("Testimonianze", "Testimonials")}</summary>
       {/* --- NOSTR TESTIMONIALS --- */}
       <div className="mt-8">
         <div className="text-lg font-semibold mb-2">
@@ -1094,37 +1128,38 @@ export default function Settings({ preferences=false }) {
         </section>
       )}
       {section==="nostr" && (
-        <section id="nostr" className="admin-settings-section">
-      {/* --- NOSTR + LIGHTNING --- */}
-      <div className="mt-10 rounded-3xl p-4 bg-slate-950 ring-1 ring-white/10">
-        <div className="text-lg font-semibold mb-2">{t("Nostr & Lightning", "Nostr & Lightning")}</div>
+        <section id="nostr">
+        <details open id="panel-thoughts" className="admin-settings-section thoughts-panel">
+          <summary>Your thoughts!</summary>
+          <label>
+            <input type="checkbox" checked={s.homepageThoughtsEnabled === true}
+              onChange={e => setS({...s, homepageThoughtsEnabled:e.target.checked})}/>
+            {t("Mostra i pensieri recenti in homepage", "Show recent thoughts on the homepage")}
+          </label>
+          <p>{t("Disattivando questa voce nascondi anche il collegamento nel menu. I commenti esistenti restano conservati.",
+            "Turning this off also hides the menu link. Existing comments are preserved.")}</p>
+          <label>
+            <input type="checkbox" checked={!!s.nostrCommentsEnabled}
+              onChange={e => setS({...s, nostrCommentsEnabled:e.target.checked})}/>
+            {t("Abilita i commenti Nostr sui prodotti", "Enable Nostr comments on products")}
+          </label>
+          <p>{t("Il sito mostra i pensieri quando i commenti sono attivi e disponibili. Studio non contatta i relay.",
+            "Thoughts appear when comments are enabled and available. Studio does not contact relays.")}</p>
+        </details>
+          <div className="admin-settings-section desk-fields">
+          <label htmlFor="tip-address">{t("Indirizzo Lightning per le mance", "Lightning address for tips")}</label>
+          <p>{t("Visibile nella pagina About. Il link al wallet e il QR usano questo indirizzo. Le fatture usano il provider del server.", "Shown on About. The wallet link and QR use this address. Invoices use the server provider.")}</p>
+          <input id="tip-address" className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
+            placeholder="artist@example.invalid"
+            value={s.lightningAddress || ""}
+            onChange={(e) =>
+              setS({ ...s, lightningAddress: e.target.value })
+            }
+          />
+          </div>
+          <details className="admin-settings-section">
+            <summary>{t("Identità Nostr, relay e moderazione","Nostr identity, relays and moderation")}</summary>
         <div className="grid gap-3">
-          <label className="inline-flex items-center gap-2 text-sm text-white/80">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-700 bg-slate-900"
-              checked={!!s.nostrCommentsEnabled}
-              onChange={(e) => setS({ ...s, nostrCommentsEnabled: e.target.checked })}
-            />
-            <span>{t("Enable Nostr comments", "Enable Nostr comments")}</span>
-          </label>
-          <label className="inline-flex items-start gap-2 text-sm text-white/80">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-slate-700 bg-slate-900"
-              checked={s.homepageThoughtsEnabled === true}
-              onChange={(e) => setS({ ...s, homepageThoughtsEnabled: e.target.checked })}
-            />
-            <span>
-              {t("Show Your thoughts! on homepage", "Mostra I tuoi pensieri! in homepage")}
-              <span className="block mt-1 text-xs opacity-60">
-                {t(
-                  "Independent homepage visibility. Artwork comments remain unchanged.",
-                  "Visibilità indipendente della homepage. I commenti delle opere restano invariati."
-                )}
-              </span>
-            </span>
-          </label>
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
             placeholder="Shop npub (public identity)"
@@ -1247,15 +1282,6 @@ export default function Settings({ preferences=false }) {
               setS({ ...s, nostrBlockedPubkeys: parseListInput(e.target.value) })
             }
           />
-          <label htmlFor="tip-address">{t("Indirizzo Lightning per le mance", "Lightning address for tips")}</label>
-          <p>{t("Visibile nella pagina About. Il link al wallet e il QR usano questo indirizzo. Le fatture usano il provider del server.", "Shown on About. The wallet link and QR use this address. Invoices use the server provider.")}</p>
-          <input id="tip-address" className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
-            placeholder="artist@example.invalid"
-            value={s.lightningAddress || ""}
-            onChange={(e) =>
-              setS({ ...s, lightningAddress: e.target.value })
-            }
-          />
           <div className="text-xs text-white/60">
             {t("Nota: la chiave privata del negozio per inviare DM Nostr è", "Note: the shop private key for Nostr DMs is")}{" "}
             {t("configurata solo lato server via env:", "configured server-side via env:")}{" "}
@@ -1263,8 +1289,7 @@ export default function Settings({ preferences=false }) {
             <code>SHOP_NOSTR_SECRET_HEX</code>.
           </div>
         </div>
-      </div>
-
+          </details>
         </section>
       )}
       {section==="email" && (
@@ -1466,7 +1491,7 @@ export default function Settings({ preferences=false }) {
         </section>
       )}
       </fieldset>
-      {live && <LiveView s={s} language={lang} section={section}/>}
+      {live && <LiveView pages={pages} selected={selected} selectPage={selectPage} s={s} language={lang} section={section}/>}
       </div>
     </div>
   );

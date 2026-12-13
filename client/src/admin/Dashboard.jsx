@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useSettings } from "../store/settings.jsx";
 import api from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
@@ -29,13 +30,17 @@ function useOverview() {
 }
 export default function Dashboard({ theme, toggle }) {
   const nav = useNavigate();
+  const { settings } = useSettings();
   const { t, lang, choose } = useAdminI18n();
   const links = [["overview","Panoramica","Overview"],["products","Catalogo","Catalogue"],
     ["orders","Ordini","Orders"],["settings","La vetrina","Storefront"],
     ["services","Servizi","Services"],["preferences","Preferenze","Preferences"]];
   return <div className="desk">
     <header className="desk-top">
-      <Link to="/admin/dashboard" className="wordmark">bancarella.</Link>
+      <Link to="/admin/dashboard" className="wordmark">
+        <span>bancarella<span className="brand-dot">.</span></span>
+        <span className="merchant-name" data-custom-font={!!settings?.atelier?.fonts} title={settings?.storeName}>{settings?.storeName}</span>
+      </Link>
       <Link to="/" target="_blank" rel="noopener" className="visit">{t("Negozio","Store")} ↗</Link>
       <button onClick={toggle} aria-label={t("Cambia tema","Change theme")}>{theme === "dark" ? "☀" : "☾"}</button>
       <div>{["it","en"].map(code => <button key={code} aria-pressed={lang === code}
@@ -88,7 +93,9 @@ export function Services() {
   const data = useOverview();
   return <section className="desk-overview">
     <h1>{t("Servizi","Services")}</h1>
-    <p>{t("Configurazione del server. La connessione ai fornitori non viene verificata.","Server configuration. Provider connectivity is not tested.")}</p>
+    <p>{t("Qui non devi compilare nulla. Questa pagina indica quali servizi sono configurati sul server. Non verifica la connessione ai fornitori.","Nothing to fill in. This page lists server settings without testing provider connectivity.")}</p>
+    {data?.studio && <p>{t("In Studio i servizi sono disattivati per le prove. Il negozio online non viene interrogato.",
+      "Services are disabled for testing in Studio. Your live shop is not queried.")}</p>}
     {Object.entries({lightning:"Lightning",onchain:"Bitcoin on-chain",nostr:"Nostr",email:"Email",ntfy:"ntfy"}).map(([key,title]) =>
       <div className="desk-edit" key={key}>{title}<span>{!data?.services ? "—" : data.studio ? t("Disattivato in Studio","Off in Studio")
         : data.services[key] ? t("Configurato","Configured") : t("Da verificare","Check configuration")}</span></div>)}

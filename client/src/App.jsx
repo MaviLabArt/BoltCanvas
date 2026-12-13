@@ -31,6 +31,21 @@ export default function App() {
     return null;
   });
 
+  React.useEffect(() => {
+    if (!inFrame || !draft) return;
+    const target = {featured:".selected-section",footer:"footer",shipping:"#shipping",
+      testimonials:"#testimonials",thoughts:"#thoughts"}[draft.anchor];
+    if (!target) { window.scrollTo(0,0); return; }
+    const seek = () => {
+      const element = document.querySelector(target);
+      if (element) element.scrollIntoView({block:"start",behavior:"instant"});
+      return !!element;
+    };
+    const observer = new MutationObserver(() => { if (seek()) observer.disconnect(); });
+    if (!seek()) observer.observe(document.body,{subtree:true,childList:true});
+    const timer = setTimeout(()=>observer.disconnect(),3500);
+    return () => { observer.disconnect(); clearTimeout(timer); };
+  },[draft?.path,draft?.anchor]);
   const theme = draft?.theme || chosen || settings?.atelier?.theme || "dark";
   React.useEffect(() => {
     if (!inFrame && chosen) {

@@ -542,7 +542,12 @@ export default function Home() {
         </ScrollReveal>
       </section>
       {settings?.homepageThoughtsEnabled === true && (
-        <RecentCommentsStrip products={ordered} />
+        PREVIEW_MODE && settings.studioLocal === true
+          ? <section id="thoughts" className="thoughts-section">
+              <h2>{language === "it" ? "I tuoi pensieri!" : "Your thoughts!"}</h2>
+              <p>{language === "it" ? "Anteprima · Commenti Nostr non caricati." : "Preview · Nostr comments are not loaded."}</p>
+            </section>
+          : <RecentCommentsStrip products={ordered} />
       )}
       {(() => {
         if (!settings || settings.manifestoEnabled === false) return null;
