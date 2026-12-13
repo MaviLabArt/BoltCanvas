@@ -1,4 +1,4 @@
-name: Dependency security candidate
+name: Dependency security validation
 
 on:
   push:
@@ -26,36 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      - name: Record audit and generate non-forced candidate
-        shell: bash
+      - name: Audit committed lockfile
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/security-report"
-          report="$RUNNER_TEMP/security-report"
-          npm audit --package-lock-only --ignore-scripts --json > "$report/before.json" || true
-          npm audit --package-lock-only --omit=dev --ignore-scripts --json > "$report/before-production.json" || true
-          if [ "${{ matrix.project }}" = server ]; then
-            npm pkg set "scripts.dev=node --watch index.js"
-            npm pkg delete devDependencies.nodemon
-            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          fi
-          npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$report/resolution.json" || true
-          npm audit --package-lock-only --ignore-scripts --json > "$report/after.json" || true
-          npm audit --package-lock-only --omit=dev --ignore-scripts --json > "$report/after-production.json" || true
-          node --input-type=commonjs -e 'const fs=require("fs"); for(const name of ["before","before-production","after","after-production"]){const r=JSON.parse(fs.readFileSync(process.argv[1]+"/"+name+".json")); if(!r.metadata?.vulnerabilities) throw Error("Invalid audit: "+name); console.log(name, JSON.stringify(r.metadata.vulnerabilities)); for(const [k,v] of Object.entries(r.vulnerabilities||{})) console.log(k,v.severity,JSON.stringify(v.fixAvailable));}' "$report"
-          cp package.json package-lock.json "$report/"
-          git diff -- package.json package-lock.json > "$report/candidate.diff"
-          node --input-type=commonjs -e 'const fs=require("fs"); for(const f of ["package.json","package-lock.json"]){const b=fs.readFileSync(f).toString("base64"); for(let i=0;i<b.length;i+=2000) console.log("CANDIDATE "+f+" "+i+" "+b.slice(i,i+2000));}'
-          git diff --stat -- package.json package-lock.json
-      - name: Upload candidate for review (no repository writes)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: security-candidate-${{ matrix.project }}
-          path: ${{ runner.temp }}/security-report/
-          retention-days: 7
-          if-no-files-found: error
-      - name: Install candidate without lifecycle scripts
+          npm audit --package-lock-only --ignore-scripts --audit-level=low
+          npm audit --package-lock-only --omit=dev --ignore-scripts --audit-level=low
+      - name: Install committed lockfile without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build SQLite native dependency
         if: matrix.project == 'server'
