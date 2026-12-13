@@ -1,4 +1,4 @@
-# 🖼️ Bancarella
+# 🖼️ bancarella.
 
 **Your shop. Your Bitcoin. Your freedom.**
 
