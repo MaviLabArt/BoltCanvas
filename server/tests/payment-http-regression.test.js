@@ -20,6 +20,7 @@ vi.mock("../btcpay.js", async importOriginal => ({
 afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
 });
 
@@ -108,6 +109,54 @@ describe("HTTP payment regression", () => {
     expect(res.body.status).toBe("PAID");
     expect(mocks.xpubStatus).not.toHaveBeenCalled();
     expect(mocks.btcpayInvoice).not.toHaveBeenCalled();
+  });
+
+  it.each(["EXPIRED", "FAILED"])("ignores a stale %s after settlement", async status => {
+    const { app, Orders, Products, product, order } = await setup("xpub");
+    mocks.xpubStatus.mockImplementationOnce(async () => {
+      // Another watcher settles the same payment while this lookup is in flight.
+      Orders.markPaidBySwapId(order.onchainId);
+      Products.consumeStock(product.id, 1);
+      return { status };
+    });
+    const res = await request(app).get(`/api/payments/${order.onchainId}/status`);
+    expect(res.body.status).toBe("PAID");
+    expect(Orders.get(order.id).status).toBe("PAID");
+    expect(Products.get(product.id).quantityAvailable).toBe(2);
+  });
+
+  it("retains expired payments for late confirmation without double booking", async () => {
+    const { app, Orders, Products, product, order } = await setup("xpub");
+    const url = `/api/payments/${order.onchainId}/status`;
+    mocks.xpubStatus.mockResolvedValueOnce({ status: "EXPIRED" })
+      .mockResolvedValueOnce({ status: "CONFIRMED" });
+    expect((await request(app).get(url)).body.status).toBe("EXPIRED");
+    expect(Orders.get(order.id)?.status).toBe("EXPIRED");
+    expect(Products.get(product.id).quantityAvailable).toBe(3);
+    for (let i = 0; i < 2; i++) expect((await request(app).get(url)).body.status).toBe("PAID");
+    expect(Products.get(product.id).quantityAvailable).toBe(2);
+  });
+
+  it("keeps LNURL receipt data across expiry and accepts a later verified payment once", async () => {
+    vi.stubEnv("LIGHTNING_PAYMENT_PROVIDER", "lnurl");
+    const verify = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: false }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: true }) });
+    vi.stubGlobal("fetch", verify);
+    const { app, Orders, Products, product, order } = await setup("", {
+      paymentMethod: "lightning", paymentHash: "aa".repeat(32),
+      onchainId: "", onchainAddress: "", onchainAmountSats: 0,
+      lnurlVerifyUrl: "https://example.invalid/receipt", lnurlExpiresAt: Date.now() - 60000
+    });
+    const url = `/api/invoices/${order.paymentHash}/status`;
+    expect((await request(app).get(url)).body.status).toBe("EXPIRED");
+    expect(Orders.get(order.id)).toMatchObject({
+      status: "EXPIRED", lnurlVerifyUrl: order.lnurlVerifyUrl
+    });
+    expect(Orders.pending()).toHaveLength(0);
+    for (let i = 0; i < 2; i++) expect((await request(app).get(url)).body.status).toBe("PAID");
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(Products.get(product.id).quantityAvailable).toBe(2);
   });
 
   it("keeps mempool payments pending without consuming stock", async () => {

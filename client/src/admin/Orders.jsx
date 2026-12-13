@@ -12,6 +12,8 @@ export default function Orders() {
   const [shippingInputs, setShippingInputs] = useState({});
   const LABEL = useMemo(() => ({
     PENDING: t("IN ATTESA", "PENDING"),
+    EXPIRED: t("SCADUTO", "EXPIRED"),
+    FAILED: t("PAGAMENTO FALLITO", "FAILED"),
     PAID: t("PAGATO", "PAID"),
     PREPARATION: t("IN PREPARAZIONE", "IN PREPARATION"),
     SHIPPED: t("SPEDITO", "SHIPPED")
@@ -380,8 +382,8 @@ export default function Orders() {
           {o.status==="PENDING" && (
             <div className="mt-2 text-xs text-white/60">
               {t(
-                "Gli ordini in attesa da oltre 24 ore vengono eliminati automaticamente.",
-                "Pending orders older than 24 hours are deleted automatically."
+                "Verifica il pagamento prima di eliminare questo ordine.",
+                "Check the payment before deleting this order."
               )}
             </div>
           )}

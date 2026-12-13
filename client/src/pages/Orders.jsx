@@ -105,6 +105,7 @@ export default function Orders() {
           {orders.map((o) => {
             const thumbs = thumbsForOrder(o);
             const isPending = String(o.status || "").toUpperCase() === "PENDING";
+            const unpaid = ["EXPIRED", "FAILED"].includes(o.status);
             const ref =
               o.paymentHash ||
               o.onchainId ||
@@ -195,7 +196,7 @@ export default function Orders() {
                 {/* Inline hint when clickable */}
                 {href ? (
                   <div className="mt-3 text-xs text-white/60">
-                    {isPending ? "Tap to resume your payment →" : "Click to view details & receipt →"}
+                    {isPending ? "Tap to resume your payment →" : unpaid ? "View payment details →" : "Click to view details & receipt →"}
                   </div>
                 ) : null}
               </Card>
