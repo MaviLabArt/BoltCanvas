@@ -1,3 +1,4 @@
+import TipPreview from "../components/TipPreview.jsx";
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
 import { studioTestimonials } from "../nostr/studioTestimonials.js";
@@ -1179,6 +1180,11 @@ export default function Settings({ preferences=false }) {
               setS({ ...s, lightningAddress: e.target.value })
             }
           />
+          <div aria-live="polite">
+            {s.lightningAddress?.trim() ? (
+              <TipPreview address={s.lightningAddress} language={t("it","en")} />
+            ) : <p>{t("Senza indirizzo, About non mostra le mance.", "Without an address, About hides tips.")}</p>}
+          </div>
           </div>
           <details className="admin-settings-section">
             <summary>{t("Identità Nostr, relay e moderazione","Nostr identity, relays and moderation")}</summary>

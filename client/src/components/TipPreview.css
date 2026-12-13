@@ -1,0 +1,21 @@
+.tip-preview {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--admin-border, var(--line));
+  color: var(--admin-text, var(--ink));
+  text-align: left;
+}
+.bancarella-storefront .tip-preview { margin-top: 40px; }
+.tip-preview h3 { margin: 0; font-size: 1.3rem; line-height: 1.3; }
+.tip-preview .tip-address { margin: 8px 0 16px; overflow-wrap: anywhere; font-weight: 500; }
+.tip-preview > div { display: flex; flex-wrap: wrap; gap: 10px; }
+.tip-preview button:disabled {
+  border-radius: 3px;
+  padding: 10px 14px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  opacity: .7;
+  cursor: not-allowed;
+}
+.tip-preview > p:last-child { margin: 14px 0 0; font-size: .88rem; line-height: 1.5; }

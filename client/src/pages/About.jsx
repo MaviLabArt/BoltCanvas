@@ -1,3 +1,4 @@
+import TipPreview from "../components/TipPreview.jsx";
 import api from "../services/api.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useState } from "react";
@@ -179,15 +180,14 @@ export default function About() {
         </div>
 
         {/* --- Lightning Zaps --- */}
-        {s.lightningAddress?.trim() ? (
+        {PREVIEW_MODE ? (
+          <TipPreview address={s.lightningAddress} language={language} />
+        ) : s.lightningAddress?.trim() ? (
           <details className="bc-about-zap">
-            <summary className="cursor-pointer">{tx("Leave a tip in sats", "Lascia una mancia in sats")} ⚡</summary>
-            {PREVIEW_MODE ? (
-              <p>{tx("Preview only. Payments are disabled.", "Solo anteprima. Pagamenti disattivati.")}</p>
-            ) : <>
-            <div className="mt-2 text-white/80">
-              {tx("Lightning Address:", "Indirizzo Lightning:")} <span className="font-semibold">{s.lightningAddress}</span>
-            </div>
+            <summary className="cursor-pointer">
+              {tx("Leave a tip in sats", "Lascia una mancia in sats")} ⚡
+              <span className="block mt-2 break-all font-semibold" dir="ltr">{s.lightningAddress.trim()}</span>
+            </summary>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 onClick={openZap}
@@ -208,7 +208,6 @@ export default function About() {
             <div className="mt-4">
               <QR value={s.lightningAddress} size={180} className="inline-block" />
             </div>
-            </>}
           </details>
         ) : null}
       </div>
