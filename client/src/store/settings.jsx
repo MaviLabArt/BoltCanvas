@@ -79,7 +79,10 @@ function persistCachedSettings(val) {
   if (import.meta.env.VITE_PREVIEW_MODE === "true") return;
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(CACHE_KEY, JSON.stringify(val || {}));
+    // Resolve public alias visibility afresh on every visit.
+    const cache = { ...val };
+    delete cache.aboutNostrProfiles;
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
   } catch {
     // ignore storage errors
   }

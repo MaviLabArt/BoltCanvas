@@ -2141,6 +2141,9 @@ export const Settings = {
       embedCode: full.embedCode,
       nostrNpub: full.nostrNpub,
       nostrNip05: full.nostrNip05,
+      aboutNostrProfiles: full.nostrAdditionalNip05Identities
+        .filter(row => row?.showOnAbout === true)
+        .map(({name, npub}) => ({name, npub})),
       nostrRelays: full.nostrRelays,
       lightningAddress: full.lightningAddress,
       themeChoice: full.themeChoice,

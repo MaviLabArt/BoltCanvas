@@ -95,7 +95,7 @@ export function validateNip05Identities(
     names.add(name);
     keys.add(hex);
 
-    return { name, npub };
+    return entry.showOnAbout === true ? { name, npub, showOnAbout: true } : { name, npub };
   });
 }
 

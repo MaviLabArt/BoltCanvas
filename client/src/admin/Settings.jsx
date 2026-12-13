@@ -469,7 +469,8 @@ export default function Settings({ preferences=false }) {
         s.nostrAdditionalNip05Identities || []
       ).map(row => ({
         name: String(row.name || "").split("@")[0].trim().toLowerCase(),
-        npub: String(row.npub || "").trim()
+        npub: String(row.npub || "").trim(),
+        showOnAbout: row.showOnAbout === true
       })).filter(row => row.name || row.npub);
 
       const nip05Names = new Set([
@@ -964,13 +965,15 @@ export default function Settings({ preferences=false }) {
         <div className="grid gap-3">
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
-            placeholder="Shop npub (public identity)"
+            aria-label={t("Chiave pubblica del negozio","Shop public key")}
+            placeholder={t("Profilo del negozio · npub1…","Shop profile · npub1…")}
             value={s.nostrNpub || ""}
             onChange={(e) => setS({ ...s, nostrNpub: e.target.value })}
           />
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
-            placeholder="NIP-05 (name@domain), optional"
+            aria-label={t("NIP-05 del negozio","Shop NIP-05")}
+            placeholder={t("NIP-05 · nome@dominio","NIP-05 · name@domain")}
             value={s.nostrNip05 || ""}
             onChange={(e) => setS({ ...s, nostrNip05: e.target.value })}
           />
@@ -998,8 +1001,8 @@ export default function Settings({ preferences=false }) {
 
             <p className="text-sm opacity-70">
               {t(
-                "Associa altri nomi NIP-05 a chiavi pubbliche Nostr. Massimo 25 identità.",
-                "Associate additional NIP-05 names with Nostr public keys. Maximum 25 identities."
+                "Puoi aggiungere fino a 25 identità. La verifica NIP-05 resta attiva anche per quelle nascoste in About.",
+                "Add up to 25 identities. NIP-05 verification stays active even when hidden on About."
               )}
             </p>
 
@@ -1048,6 +1051,17 @@ export default function Settings({ preferences=false }) {
                 >
                   {t("Rimuovi", "Remove")}
                 </button>
+                <label className="col-span-full flex items-center py-2">
+                  <input type="checkbox" checked={identity.showOnAbout === true}
+                    onChange={event => {
+                      const showOnAbout = event.target.checked;
+                      setS(prev => ({ ...prev, nostrAdditionalNip05Identities:
+                        prev.nostrAdditionalNip05Identities.map((row,i) =>
+                          i === index ? {...row,showOnAbout} : row)
+                      }));
+                    }}/>
+                  {t("Mostra nella pagina About","Show on About")}
+                </label>
               </div>
             ))}
           </div>

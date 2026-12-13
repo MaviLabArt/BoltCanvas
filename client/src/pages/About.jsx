@@ -1,3 +1,4 @@
+import AboutNostr from "../components/AboutNostr.jsx";
 import TipPreview from "../components/TipPreview.jsx";
 import api from "../services/api.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
@@ -163,14 +164,7 @@ export default function About() {
               <p>{tx(s.contactNote, s.contactNoteIt ?? s.contactNote)}</p>
             )}
 
-            {(s.nostrNpub || s.nostrNip05) && (
-              <div className="bc-about-identity">
-                {s.nostrNip05 && <div>NIP-05: {s.nostrNip05}</div>}
-                {s.nostrNpub && (
-                  <div>npub: <span className="break-all">{s.nostrNpub}</span></div>
-                )}
-              </div>
-            )}
+            <AboutNostr settings={s} language={language} />
 
             <button type="button" className="text-action"
               onClick={() => nav("/commissions")}>
