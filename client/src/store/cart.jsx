@@ -1,3 +1,4 @@
+import { inFrame } from "./atelier.js";
 import React, { createContext, useContext, useMemo, useState, useEffect, useRef, useCallback } from "react";
 import api from "../services/api.js";
 
@@ -478,7 +479,7 @@ function CartProviderLive({ children }) {
 }
 
 
-const PREVIEW_CART_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_CART_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 function CartProviderPreview({ children }) {
   const [items, setItems] = useState([]);
 

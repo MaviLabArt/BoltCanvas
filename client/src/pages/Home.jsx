@@ -1,5 +1,5 @@
 import { getArtworkShape } from "../artworkShape.js";
-import { label } from "../store/atelier.js";
+import { label, inFrame } from "../store/atelier.js";
 import ArtworkSearch from "../components/ArtworkSearch.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import ProductCard from "../components/ProductCard.jsx";
@@ -41,7 +41,7 @@ const DEFAULT_SETTINGS = {
   embedCode: ""
 };
 
-const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 
 export default function Home() {
   const navigate = useNavigate();
@@ -518,14 +518,14 @@ export default function Home() {
       })()}
 
       {/* --- Embedded Code Section --- */}
-      {settings && settings.embedCode && (
+      {!inFrame && settings && settings.embedCode && (
         <HtmlEmbed
           html={settings.embedCode}
           className="mt-6 rounded-3xl p-6 bg-slate-900 ring-1 ring-white/10 max-w-6xl mx-auto"
         />
       )}
       {/* Add custom styles to ensure the Moonstr iframe has proper height */}
-      {settings && settings.embedCode && (
+      {!inFrame && settings && settings.embedCode && (
         <style dangerouslySetInnerHTML={{
           __html: `
             #moonstr-npub17nd4yu9anyd3004pumgrtazaacujjxwzj36thtqsxskjy0r5urgqf6950x {
@@ -542,7 +542,7 @@ export default function Home() {
         </ScrollReveal>
       </section>
       {settings?.homepageThoughtsEnabled === true && (
-        PREVIEW_MODE && settings.studioLocal === true
+        (inFrame || (PREVIEW_MODE && settings.studioLocal === true))
           ? <section id="thoughts" className="thoughts-section">
               <h2>{language === "it" ? "I tuoi pensieri!" : "Your thoughts!"}</h2>
               <p>{language === "it" ? "Anteprima · Commenti Nostr non caricati." : "Preview · Nostr comments are not loaded."}</p>

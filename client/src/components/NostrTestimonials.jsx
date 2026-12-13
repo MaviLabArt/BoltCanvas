@@ -1,3 +1,4 @@
+import { inFrame } from "../store/atelier.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
@@ -131,7 +132,7 @@ export default function NostrTestimonials() {
     let active = true;
 
     async function loadReferencedProfiles() {
-      if (import.meta.env.VITE_PREVIEW_MODE === "true") return;
+      if (inFrame || import.meta.env.VITE_PREVIEW_MODE === "true") return;
 
       const identifiers = [...new Set(items.flatMap((item) => getReferences(item.content)))];
       const pubkeys = [...new Set(

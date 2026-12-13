@@ -229,7 +229,8 @@ export default function Settings({ preferences=false }) {
       document.getElementById("menu-"+id)?.scrollIntoView({block:"center"});
     });
   }
-  const live = !preferences && import.meta.env.VITE_PREVIEW_MODE === "true";
+  // The authenticated editor is available in normal production builds too.
+  const live = !preferences;
   const notes = useMemo(() => studio ? studioTestimonials(s.nostrTestimonials) : null, [studio,s.nostrTestimonials]);
   const validation = useMemo(() => {
     const errors = {

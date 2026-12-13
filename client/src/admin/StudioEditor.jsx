@@ -83,7 +83,7 @@ export function LiveView({ s, language, section, pages, selected, selectPage }) 
         <code>{s.atelier.menu.find(row => row.id === page.id)?.href}</code>
       </div>}
       {!ready && <p role="status">{t("Caricamento…","Loading…")}</p>}
-      <iframe hidden={page?.path === null} ref={frame} title={t("Anteprima negozio","Shop preview")} src="/?atelierPreview=1"
+      <iframe referrerPolicy="same-origin" sandbox="allow-scripts allow-same-origin" hidden={page?.path === null} ref={frame} title={t("Anteprima negozio","Shop preview")} src="/?atelierPreview=1"
         style={{width:size,height:Math.round((area.current?.clientHeight || 650)/(scale || 1)),
           transform:"scale("+scale+")", marginLeft:Math.max(0,(width-size)/2)}} />
     </div>

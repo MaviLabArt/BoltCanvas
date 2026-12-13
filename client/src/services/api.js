@@ -1,4 +1,5 @@
 import axios from "axios";
+import { inFrame, atelierRead } from "../store/atelier.js";
 
 // In production we ALWAYS talk to same-origin "/api" to avoid CORS/cookies issues.
 // In dev you can override with VITE_API_URL (e.g. http://127.0.0.1:8080/api).
@@ -11,6 +12,16 @@ const api = axios.create({
   baseURL: API_BASE,
   withCredentials: true
 });
+
+if (inFrame) {
+  api.interceptors.request.use(config => {
+    if (!atelierRead(config.method, config.url) || config.baseURL !== API_BASE) {
+      return Promise.reject(new Error("Disabled in editorial preview"));
+    }
+    config.headers.set("X-Bancarella-Atelier", "1");
+    return config;
+  });
+}
 
 // Provide a global alias to avoid ReferenceError under hardened runtimes that strip globals.
 if (typeof globalThis !== "undefined") {

@@ -55,7 +55,7 @@ function applySelectedFonts(displayFont, bodyFont) {
 }
 
 function loadCachedSettings() {
-  if (import.meta.env.VITE_PREVIEW_MODE === "true") return null;
+  if (inFrame || import.meta.env.VITE_PREVIEW_MODE === "true") return null;
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(CACHE_KEY);
@@ -76,7 +76,7 @@ const DEFAULT_THEME_TOKENS = {
 };
 
 function persistCachedSettings(val) {
-  if (import.meta.env.VITE_PREVIEW_MODE === "true") return;
+  if (inFrame || import.meta.env.VITE_PREVIEW_MODE === "true") return;
   if (typeof window === "undefined") return;
   try {
     // Resolve public alias visibility afresh on every visit.
@@ -94,7 +94,8 @@ export function SettingsProvider({ children }) {
     if (!inFrame) return;
     const receive = event => {
       if (event.origin === location.origin && event.source === window.parent &&
-          event.data?.type === "atelier-draft") setDraft(event.data);
+          event.data?.type === "atelier-draft" && event.data.changes &&
+          typeof event.data.changes === "object") setDraft(event.data);
     };
     window.addEventListener("message", receive);
     window.parent.postMessage({ type: "atelier-ready" }, location.origin);
@@ -123,7 +124,7 @@ export function SettingsProvider({ children }) {
       setLoading(true);
       const r = await api.get("/public-settings");
       const data = r.data || {};
-      const merged = { ...data, themeTokens: mergeThemeTokens(data.themeTokens) };
+      const merged = { ...data, ...(inFrame ? {embedCode: "", nostrCommentsEnabled: false, nostrCommentsReadOnly: true} : {}), themeTokens: mergeThemeTokens(data.themeTokens) };
       setSettings(merged);
       persistCachedSettings(merged);
       setError(null);

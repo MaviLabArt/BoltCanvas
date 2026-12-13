@@ -3,7 +3,7 @@ import "./styles/bancarella-refinements.css";
 import React, { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import { useSettings } from "./store/settings.jsx";
-import { inFrame } from "./store/atelier.js";
+import { inFrame, atelierPreviewPath } from "./store/atelier.js";
 import Header from "./components/Header.jsx";
 import Footer from "./components/Footer.jsx";
 import Home from "./pages/Home.jsx";
@@ -56,12 +56,13 @@ export default function App() {
   return (
     <StorefrontLanguageProvider>
     <div className="bancarella-storefront site-shell min-h-screen flex flex-col" data-theme={theme} style={settings?.atelier?.accent ? {"--copper":settings.atelier.accent} : undefined} data-custom-fonts={settings?.atelier?.fonts || undefined}
-      onClickCapture={inFrame ? e => { e.preventDefault(); e.stopPropagation(); } : undefined}>
-      <ScrollRestorationManager />
+      onClickCapture={inFrame ? e => { e.preventDefault(); e.stopPropagation(); } : undefined}
+      onSubmitCapture={inFrame ? e => { e.preventDefault(); e.stopPropagation(); } : undefined}>
+      {!inFrame && <ScrollRestorationManager />}
       <Header theme={theme} setTheme={setTheme} />
       <main className="container page flex-1">
         <Suspense fallback={<div role="status" className="py-8 text-white/70">Loading…</div>}>
-        <Routes location={inFrame ? draft?.path || "/" : undefined}>
+        <Routes location={inFrame ? atelierPreviewPath(draft?.path) : undefined}>
           <Route index element={<Home />} />
           <Route path="/about" element={<About />} />
           <Route path="/gallery" element={<Gallery />} />

@@ -1,10 +1,11 @@
+import { inFrame } from "../store/atelier.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { normalizePubkey, resolveRelays } from "../nostr/config.js";
 import { fetchProfilesForEvents } from "../nostr/profiles.js";
 import "./AboutNostr.css";
 
-const preview = import.meta.env.VITE_PREVIEW_MODE === "true";
+const preview = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 function identity(key, address, fallback) {
   const hex = normalizePubkey(String(key || "").trim().toLowerCase());
   if (!/^[a-f0-9]{64}$/.test(hex)) return null;

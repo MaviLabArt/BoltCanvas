@@ -7,10 +7,10 @@ import { useSettings } from "../store/settings.jsx";
 import { loadNip19 } from "../utils/loadNip19.js";
 import { fetchProfilesForEvents } from "../nostr/profiles.js";
 import { useNostr } from "../providers/NostrProvider.jsx";
-import { initialMenu, label } from "../store/atelier.js";
+import { initialMenu, label, inFrame } from "../store/atelier.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
-const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 
 export default function Header({ theme, setTheme }) {
   const nav = useNavigate();

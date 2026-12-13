@@ -24,5 +24,13 @@ export function localize(settings, language) {
   }
   return out;
 }
-export const inFrame = typeof window !== "undefined" && window.parent !== window &&
-  window.location.search === "?atelierPreview=1" && import.meta.env.VITE_PREVIEW_MODE === "true";
+export function isAtelierFrame(win) {
+  try {
+    return !!win && win.parent !== win && win.location.search === "?atelierPreview=1" &&
+      win.parent.location.origin === win.location.origin;
+  } catch { return false; }
+}
+export const inFrame = isAtelierFrame(typeof window !== "undefined" ? window : null);
+export const atelierPreviewPath = path => ["/", "/gallery", "/about", "/commissions"].includes(path) ? path : "/";
+export const atelierRead = (method, url) => String(method || "get").toLowerCase() === "get" &&
+  ["/public-settings", "/products", "/public/nostr-testimonials"].includes(url);

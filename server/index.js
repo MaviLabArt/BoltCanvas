@@ -264,6 +264,34 @@ app.use(express.urlencoded({ extended: true, limit: "50mb" })); // harmless; sup
 app.use(sessions(SESSION_SECRET));
 app.use(logger());
 
+// Editorial preview is a private, read-only view, not global PREVIEW_MODE.
+app.use((req, res, next) => {
+  const frame = req.path === "/" && req.query.atelierPreview === "1";
+  let frameRef = false;
+  try {
+    const ref = new URL(req.get("referer"));
+    frameRef = ref.host === req.get("host") && ref.pathname === "/" && ref.search === "?atelierPreview=1";
+  } catch {}
+  const frameApi = req.path.startsWith("/api/") && (frameRef || req.get("X-Bancarella-Atelier") === "1");
+  if (!frame && !frameApi) return next();
+  res.set("Cache-Control", "private, no-store");
+  if (!req.session?.admin) return res.status(401).json({error:"Unauthorized"});
+  if (frameApi) {
+    const allowed = req.method === "GET" && (["/api/public-settings", "/api/products", "/api/public/nostr-testimonials", "/api/public/store-logo"].includes(req.path) ||
+      /^\/api\/products\/[^/]+\/(image|thumb)\/\d+(\.[a-zA-Z0-9]+)?$/.test(req.path));
+    return allowed ? next() : res.status(403).json({error:"Editorial preview is read only"});
+  }
+  if (req.method !== "GET" || req.get("sec-fetch-dest") !== "iframe" || req.get("sec-fetch-site") !== "same-origin") {
+    return res.status(403).json({error:"Editorial preview requires an admin frame"});
+  }
+  res.set({ "X-Robots-Tag":"noindex, nofollow", "Referrer-Policy":"same-origin" });
+  if (!DEV) {
+    res.set("Content-Security-Policy", "frame-ancestors 'self'; script-src 'self'; connect-src 'self'; form-action 'none'; object-src 'none'; frame-src 'none'; base-uri 'self'");
+    return res.type("html").send(cachedIndexHtml);
+  }
+  return next();
+});
+
 
 
 

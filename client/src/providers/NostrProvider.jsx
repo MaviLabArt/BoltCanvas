@@ -1,3 +1,4 @@
+import { inFrame } from "../store/atelier.js";
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import api from "../services/api.js";
 import { Nip07Signer } from "../nostr/auth/nip07Signer.js";
@@ -414,7 +415,7 @@ function NostrProviderLive({ children }) {
 }
 
 
-const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 const PREVIEW_NOSTR_VALUE = {
   ...DEFAULT_STATE,
   accounts: [],

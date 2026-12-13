@@ -1,8 +1,9 @@
+import { inFrame } from "../store/atelier.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useState, useRef } from "react";
 import api from "../services/api.js";
 
-const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 import { useSettings } from "../store/settings.jsx";
 import { renderMarkdown } from "../utils/markdown.js";
 

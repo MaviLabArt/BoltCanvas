@@ -27,6 +27,20 @@ describe("http endpoints", () => {
     expect(res.body).toEqual({ testimonials: [] });
   });
 
+  it("rejects unauthenticated editorial frames and blocks marked financial requests", async () => {
+    const app = await loadApp();
+    const agent = request.agent(app);
+    expect((await agent.get("/?atelierPreview=1")).status).toBe(401);
+    expect((await agent.get("/api/products").set("X-Bancarella-Atelier","1")).status).toBe(401);
+    expect((await agent.post("/api/admin/login").send({pin:process.env.ADMIN_PIN})).status).toBe(200);
+    expect((await agent.get("/?atelierPreview=1")).status).toBe(403);
+    expect((await agent.get("/api/products").set("X-Bancarella-Atelier","1")).status).toBe(200);
+    expect((await agent.post("/api/checkout/create-invoice").set("X-Bancarella-Atelier","1")).status).toBe(403);
+    expect((await agent.post("/api/public/commissions").set("X-Bancarella-Atelier","1")).status).toBe(403);
+    expect((await agent.get("/api/admin/settings").set("X-Bancarella-Atelier","1")).status).toBe(403);
+    expect((await agent.get("/api/admin/settings")).status).toBe(200);
+  });
+
   it("serves health", async () => {
     const app = await loadApp();
     const res = await request(app).get("/api/health");

@@ -1,3 +1,4 @@
+import { inFrame } from "../store/atelier.js";
 import AboutNostr from "../components/AboutNostr.jsx";
 import TipPreview from "../components/TipPreview.jsx";
 import api from "../services/api.js";
@@ -8,7 +9,7 @@ import QR from "../components/QR.jsx";
 import { renderMarkdown } from "../utils/markdown.js";
 import { useSettings } from "../store/settings.jsx";
 
-const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
+const PREVIEW_MODE = inFrame || import.meta.env.VITE_PREVIEW_MODE === "true";
 
 export default function About() {
   const { language } = useStorefrontLanguage();
