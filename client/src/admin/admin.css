@@ -567,3 +567,14 @@
 .admin-shell button:not(:disabled):active {
   transform: translateY(0);
 }
+
+/* Admin workspace: progressive disclosure */
+.admin-settings-section {margin-block: 16px; padding: 16px; border: 1px solid var(--admin-border); border-radius: 12px; background: var(--admin-surface);}
+.admin-settings-section > summary {cursor:pointer; font-weight:650; padding:8px 0; color:var(--admin-text);}
+.admin-settings-section > summary:focus-visible {outline:2px solid var(--admin-accent); outline-offset:4px;}
+.admin-overview {padding:clamp(16px,4vw,36px);background:var(--admin-surface);border:1px solid var(--admin-border);border-radius:16px;}
+.admin-overview h2 {font-size:clamp(1.4rem,3vw,2rem);font-weight:650;}
+.admin-overview p {margin-block:12px 24px;color:var(--admin-muted);}
+.admin-overview-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px;}
+.admin-overview-link {display:flex;flex-direction:column;gap:8px;padding:24px;border:1px solid var(--admin-border);border-radius:12px;background:var(--admin-surface-raised);color:var(--admin-text);text-decoration:none;}
+.admin-overview-link span {color:var(--admin-muted);font-size:.9rem;}
