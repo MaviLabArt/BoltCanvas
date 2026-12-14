@@ -2,7 +2,13 @@
 
 **Your shop. Your Bitcoin. Your freedom.**
 
-[English](#english) · [Italiano](#italiano)
+[English](#english) · [Italiano](#italiano) · [Live shop / Negozio](https://isolabellart.it.com) · [Tested source / Sorgente collaudato](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f)
+
+> **Development milestone / Traguardo di sviluppo — 14 December / dicembre 2026**
+>
+> This README describes the deployed and tested revision [`77c1c83`](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f), not necessarily the default branch. The integration is tracked in [PR #28](https://github.com/isolabellart/Bancarella/pull/28) and [PR #29](https://github.com/isolabellart/Bancarella/pull/29). Bancarella is still under active development; packaged releases are not yet available.
+>
+> Questo README descrive la revisione collaudata e in produzione, non necessariamente il ramo predefinito. L'integrazione è documentata nelle PR #28 e #29. Bancarella è ancora in sviluppo attivo; i pacchetti installabili non sono ancora disponibili.
 
 ---
 
@@ -23,17 +29,20 @@ Bancarella follows its own development direction.
 A distinctive storefront designed around simplicity,
 warm tones, typography and generous space for products.
 
-- Responsive desktop and mobile layouts.
-- English and Italian storefront.
-- Light and dark appearance.
-- Featured products and searchable catalogue.
-- Product galleries and image zoom.
-- Shopping cart, checkout and order history.
-- Configurable shipping and editorial content.
-- Optimized image delivery.
+- Responsive desktop and mobile layouts, light and dark appearance.
+- English and Italian storefront, persistent language choice and bilingual editorial content.
+- Featured artworks, title search, Available / Sold / Archive views, price and format filters for available works, and artwork-status overlays. Sold and archived works do not display prices.
+- Artwork-first grid with no cropping: panoramas span two columns where applicable, square and portrait works occupy one, with bottom alignment.
+- Image zoom, lazy loading, optimized thumbnails, versioned image URLs and cache validation.
+- Subtle haptic feedback on supported devices, cart feedback, a page-progress indicator and scroll restoration.
+- Shopping cart, checkout, authenticated order history, shipping and commissions.
+- Configurable hero, typography, palette, manifesto, navigation and editorial embeds.
 
-Desktop and mobile screenshots will be added after
-production deployment.
+#### Deep Zoom — see the brushwork
+
+High-resolution uploads generate WebP thumbnails, detail images and a tiled image pyramid using Sharp. OpenSeadragon loads the required tiles on demand so collectors can examine brushwork on desktop and mobile. Single-frame JPEG, PNG, WebP and TIFF inputs up to 32 MiB and 80 megapixels are supported. Derivatives are capped at 6000 pixels on the longest side; artists should retain originals in their own archive. EXIF metadata is stripped, orientation is applied and colour is converted to sRGB. Tiles and metadata are stored with the persistent SQLite data.
+
+See [Deep Zoom design and limits](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/artwork-deep-zoom.md). Public images and tiles can still be copied or reconstructed: this is not DRM.
 
 ### Bitcoin payments
 
@@ -65,8 +74,7 @@ A transaction in the mempool is not a confirmed payment.
 By default, the full expected amount must be confirmed
 before the order is marked as paid.
 
-Boltz swap integration has been retired.
-Historical order data is preserved.
+Historical orders from retired payment integrations are preserved. Regression tests cover late settlement, expired invoices, repeated status checks and stock changes. Provider-specific configuration and real-payment testing remain essential.
 
 ### Nostr integration
 
@@ -77,21 +85,85 @@ Optional features include:
 - NIP-05 identity and additional aliases.
 - Product comments and testimonials.
 - Product teaser publishing.
-- Order-status notifications via Nostr direct messages.
+- Encrypted order-status notifications via Nostr direct messages.
 
-Publishing and notifications require the appropriate
-configuration and authorization.
+#### Private order notifications — NIP-17 first
+
+Payment, preparation and shipment updates are recorded in a persistent SQLite delivery queue. The authenticated buyer's Nostr identity takes precedence over a manually entered contact. Guest contacts receive a reduced status-only message.
+
+- [NIP-17](https://github.com/nostr-protocol/nips/blob/master/17.md) private messages: NIP-44 encryption, kind 14 rumor, kind 13 seal and kind 1059 gift wrap ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)).
+- Signed recipient inbox lists (kind 10050), intersected with the operator's approved relay list.
+- [NIP-42](https://github.com/nostr-protocol/nips/blob/master/42.md) challenge authentication when explicitly required by the relay.
+- Persistent encrypted retry plans, increasing retry intervals and one job per order/status. The same signed event ID is reused during retries.
+- Optional NIP-04 fallback only after complete discovery finds no inbox; no automatic downgrade when discovery fails or an inbox rejects a gift wrap.
+
+Example (replace the illustrative URL with an approved, compatible inbox):
+
+```dotenv
+NOSTR_DM_MODE=auto
+NOSTR_DM_ALLOWED_RELAYS=wss://dm.example.org
+NOSTR_DM_LEGACY_FALLBACK=false
+```
+
+Set the shop's signing key privately using the environment template. Configure discovery relays separately. Author-restricted relays may reject randomly signed gift wraps even after NIP-42 authentication; select inboxes compatible with NIP-17 rather than weakening a private relay. A relay acknowledgment is not proof of client receipt. A sender copy is attempted when appropriate; its delivery is tracked separately. Never expose private keys, ciphertext or customer details in diagnostics. Changes to approved relay lists do not automatically rewrite existing encrypted retry plans.
+
+**Production validation:** all three order-status messages were accepted by a compatible relay and displayed in [Postilla](https://github.com/isolabellart/Postilla) on December 14, 2026. Sender-copy confirmation, Android background alerts and legacy NIP-04 compatibility in Postilla remain separate checks.
 
 ### Administration
 
 The administration area is available at /admin.
 
-- Product and image management.
-- Product availability and artwork status.
-- Catalogue ordering and featured products.
+- Product and image management, including title search in the admin catalogue, hidden works, reordering and featured products.
+- Responsive artwork editor with visual preview, optional bilingual subtitles and descriptions, and collapsible shipping settings.
+- Artwork status independent of availability: for sale, sold, gifted, personal collection, unclassified and hidden.
 - Store content and visual settings.
 - Order management, courier and tracking information.
 - Optional email and ntfy notifications.
+
+#### Visual storefront editor
+
+Sign in at `/admin` with your administrator PIN and open **Storefront**
+(**La vetrina** in Italian). The workspace combines editing controls with
+a live visual preview of the shop.
+
+- Select a page or section, including the homepage, catalogue, About,
+  Commissions, shipping and footer.
+- Edit the shop identity, logos, typography, colours, navigation, editorial
+  text and featured products. Manage the available storefront languages in
+  Preferences and select the language to edit where applicable.
+- Switch between desktop and mobile layouts, light and dark appearance,
+  or expand the preview.
+- Changes to supported visual fields appear in the preview before saving.
+  Select **Save** to publish changes or **Cancel** to discard unsaved edits.
+
+The editorial preview is part of the authenticated administration area,
+including normal production builds. Do not enable the global demo flags
+`VITE_PREVIEW_MODE` or `PREVIEW_MODE` on a live shop just to use this editor.
+The embedded preview is intended for visual checks, not real checkout,
+Lightning tips, Nostr login or sending commission requests. External
+embeds and some Nostr content are intentionally limited.
+
+Serve the admin and storefront on the same origin. If you add reverse-proxy
+security headers, ensure they allow the authenticated same-origin editorial
+iframe (`/?atelierPreview=1`); do not disable framing protections globally.
+If the editor does not load, check the admin session, browser console and
+proxy headers (in particular CSP and X-Frame-Options). Build the client
+with `VITE_PREVIEW_MODE=false` for production.
+
+#### Merchant notifications with ntfy
+
+Bancarella supports authenticated [ntfy](https://ntfy.sh/) notifications, including a self-hosted instance. A private instance was tested with successful delivery to Android. Use a private topic, separate write-only and read-only accounts, and HTTPS for remote connections. Do not send customer/order information to an unauthenticated public topic.
+
+```dotenv
+NTFY_URL=https://ntfy.example.org
+NTFY_TOPIC=shop-private
+NTFY_USER=shop-publisher
+NTFY_PASSWORD=
+NTFY_PRIORITY=high
+NTFY_TITLE_PREFIX=My shop
+```
+
+Supply real credentials privately; a same-host loopback URL is also possible when ntfy binds locally. Subscribe using a separate reader account. An accepted HTTP request does not guarantee mobile notification display. ntfy is optional and separate from Nostr DMs.
 
 ### Technology
 
@@ -147,10 +219,17 @@ Supported Node.js versions for the complete application:
 - Node.js 24.15.0 or later in the 24.x series.
 - Node.js 26 or later.
 
-For a new installation, from the repository root:
+For a new test installation of the documented revision in a new directory:
 
-    (cd server && npm ci)
-    (cd client && npm ci && npm run build)
+```bash
+git clone https://github.com/isolabellart/Bancarella.git
+cd Bancarella
+git checkout --detach 77c1c8342556a2ad9b291555d5a942d25d2a428f
+(cd server && npm ci)
+(cd client && npm ci && VITE_PREVIEW_MODE=false npm run build)
+```
+
+Use a dedicated non-production checkout and synthetic data for evaluation. Review dependencies and lifecycle scripts before installation. Never run these commands in the live application directory.
 
 Create the server configuration without overwriting
 an existing configuration:
@@ -207,6 +286,55 @@ or systemd.
 Open /admin and complete the store configuration
 before accepting orders.
 
+### Commission and contact email (SMTP)
+
+The public Commissions page includes a form that sends requests to a
+merchant-controlled mailbox. Configure SMTP in the server's private
+`.env` file (see [server/.env.example](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/server/.env.example)).
+For example, with a provider using authenticated SMTP submission and STARTTLS:
+
+```dotenv
+SMTP_ENABLED=true
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=shop@example.com
+SMTP_PASS=
+SMTP_FROM_NAME=My Shop
+SMTP_FROM_ADDRESS=shop@example.com
+SMTP_ENVELOPE_FROM=shop@example.com
+SMTP_COMMISSIONS_TO=commissions@example.com
+```
+
+Replace all example values with your provider's settings and supply your
+SMTP password or app-specific password privately. For implicit TLS
+(commonly port 465), use the provider's required port and
+`SMTP_SECURE=true`. Keep TLS certificate verification enabled.
+
+**`SMTP_COMMISSIONS_TO` is required for commission delivery.** It is a
+single destination address, separate from the sender and order-status
+email configuration. Leaving it empty disables delivery, even when SMTP
+is otherwise enabled. The contact form may still be visible.
+
+Bancarella uses the configured shop sender and recipient; the visitor's
+email is used as Reply-To. The message includes the visitor's name,
+email address and message on separate lines. Press Reply in your email
+client to respond directly to the visitor.
+
+After editing `.env`, restart only the shop process to load the new
+configuration. Send one test request from the public Commissions page
+using your own test details and verify delivery and Reply-To. The editorial
+preview and global demo do not send real requests. SMTP acceptance alone
+does not guarantee inbox delivery.
+
+If the form reports "Unable to send your message. Please try again later",
+check that SMTP is enabled and the host, TLS mode, credentials,
+sender, envelope sender and commission recipient are correct. Check your
+provider's logs and spam folder without exposing credentials or customer
+messages. The form also validates required fields and limits attempts to
+three per IP and thirty globally per 15-minute window per server process.
+Avoid repeated test submissions. Keep `.env` private and never commit it.
+
 ### Security and backups
 
 - Never commit .env files, credentials or private keys.
@@ -224,24 +352,40 @@ Bancarella is under active development.
 Features must be validated on the relevant branch
 before being considered ready for production.
 
-At `b69592e`, 242 automated tests passed and the production
-frontend built successfully in an isolated environment. Real payment and deployment validation
-remain separate steps.
+On December 14, 2026, revision [`77c1c83`](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f) passed 181 server tests and 95 client tests (276 total) on Debian 13, with a successful production build and no vulnerabilities reported by npm audit at that time. The [GitHub Actions run](https://github.com/isolabellart/Bancarella/actions/runs/49372002790) passed client and server jobs; the macOS job was cancelled and the isolated Studio smoke test was subsequently passed locally on Apple Silicon. The revision was deployed on the live shop, with health checks and a real Lightning order whose three NIP-17 status updates were received in Postilla. A synthetic notification through a private ntfy instance was also received. These checks are not a security guarantee.
+
+#### Roadmap
+
+- Consolidate the tested changes into the default branch; continue payment, checkout-abuse, privacy and dependency audits.
+- Improve private-message diagnostics, sender-copy delivery, legacy compatibility and client background notification tests.
+- Continue refining artwork presentation, administration and rights-respecting discovery.
+- After stabilization, investigate guided standalone installation for macOS, Windows and Linux, Docker/NAS packages, Umbrel and StartOS. These are plans, not available releases.
 
 ### Origins and license
 
-Bancarella originates from
+Bancarella is an independently developed derivative of
 [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas).
+Credit and existing copyright notices belong to the original authors,
+IsolabellArt and all respective contributors; Git history records their changes.
 
-Credit is retained for the original project and its
-contributors.
+The documented revision of Bancarella adopts the **GNU General Public License, version 3 (GPL-3.0)** for
+its own software contributions and the combined covered software, subject
+to the rights of the respective copyright holders. See [LICENSE](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/LICENSE).
+BoltCanvas published the same license in
+[commit c06ae2d](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8).
+Independent development does not imply a change of ownership of inherited code.
 
-No repository-level license has been identified in
-either repository as of December 12, 2026.
+Bancarella has been modified from BoltCanvas; the dated Git history identifies
+the changes. Third-party components retain their applicable licenses and notices.
+Redistribution of covered binaries must comply with the GPL, including access
+to the corresponding source. Store content uploaded by merchants (including
+artwork, photographs and customer data) is not licensed by this software license;
+no separate trademark or artwork rights are granted. Rights to existing
+repository assets must be assessed individually.
 
-The applicable rights and permissions for independent
-redistribution must be clarified. No new license is
-asserted for inherited code.
+The upstream license was verified on December 14, 2026. Coverage of inherited
+revisions and third-party contributions must be confirmed before independent
+release. See [licensing review](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/licensing-review.md).
 
 ---
 
@@ -264,17 +408,20 @@ Un'identità grafica costruita attorno alla semplicità,
 ai toni caldi, alla tipografia e allo spazio dedicato
 ai prodotti.
 
-- Interfaccia responsive per computer e smartphone.
-- Negozio in inglese e italiano.
-- Aspetto chiaro e scuro.
-- Prodotti selezionati e catalogo ricercabile.
-- Gallerie fotografiche e ingrandimento delle immagini.
-- Carrello, checkout e storico degli ordini.
-- Spedizioni e contenuti editoriali configurabili.
-- Distribuzione ottimizzata delle immagini.
+- Interfaccia responsive per computer e smartphone, con aspetto chiaro e scuro.
+- Negozio in inglese e italiano, preferenza persistente e contenuti editoriali bilingui.
+- Opere selezionate, ricerca per titolo, sezioni Disponibili / Venduti / Archivio, filtri per prezzo e formato delle opere disponibili e indicatori di stato. Nessun prezzo sulle opere vendute o archiviate.
+- Griglia che rispetta le proporzioni: nessun ritaglio; panoramici su due colonne dove applicabile, quadrati e verticali su una, allineamento inferiore.
+- Zoom, caricamento differito, miniature ottimizzate, URL versionate e validazione della cache.
+- Feedback aptico discreto sui dispositivi compatibili, feedback del carrello, barra di avanzamento della pagina e ripristino dello scroll.
+- Carrello, checkout, storico degli ordini autenticati, spedizioni e commissioni.
+- Hero, tipografia, palette, manifesto, navigazione ed embed editoriali configurabili.
 
-Le schermate desktop e smartphone saranno aggiunte
-dopo la messa in produzione.
+#### Deep Zoom — dentro la materia pittorica
+
+Le immagini ad alta risoluzione generano miniature WebP, immagini di dettaglio e una piramide di tasselli tramite Sharp. OpenSeadragon carica soltanto i tasselli necessari per osservare la pennellata su computer e smartphone. Sono supportati JPEG, PNG, WebP e TIFF a fotogramma singolo fino a 32 MiB e 80 megapixel. I derivati arrivano a 6000 pixel sul lato maggiore; gli originali devono restare nell'archivio dell'artista. I metadati EXIF vengono rimossi, l'orientamento corretto e i colori convertiti in sRGB. Tasselli e metadati sono conservati nei dati SQLite persistenti.
+
+Vedi [architettura e limiti di Deep Zoom](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/artwork-deep-zoom.md). Immagini e tasselli pubblici possono comunque essere copiati o ricostruiti: non è un DRM.
 
 ### Pagamenti Bitcoin
 
@@ -309,8 +456,7 @@ confermato. Per impostazione predefinita, l'intero
 importo richiesto deve essere confermato prima
 che l'ordine venga contrassegnato come pagato.
 
-L'integrazione degli swap Boltz è stata dismessa.
-I dati degli ordini storici vengono preservati.
+Gli ordini storici delle integrazioni di pagamento dismesse vengono preservati. I test di regressione coprono conferme tardive, fatture scadute, controlli ripetuti e variazioni di stock. Configurazione e collaudo dei pagamenti reali restano indispensabili.
 
 ### Integrazione Nostr
 
@@ -321,21 +467,87 @@ Le funzionalità facoltative comprendono:
 - Identità NIP-05 e alias aggiuntivi.
 - Commenti sui prodotti e testimonianze.
 - Pubblicazione di post promozionali dei prodotti.
-- Notifiche degli ordini tramite messaggi diretti Nostr.
+- Notifiche cifrate degli ordini tramite messaggi diretti Nostr.
 
-Pubblicazione e notifiche richiedono configurazione
-e autorizzazioni appropriate.
+#### Notifiche private degli ordini — priorità a NIP-17
+
+Pagamento, preparazione e spedizione vengono registrati in una coda di consegna persistente SQLite. L'identità Nostr autenticata dell'acquirente prevale sul contatto dichiarato manualmente. Gli ospiti ricevono un messaggio ridotto al solo stato.
+
+- [NIP-17](https://github.com/nostr-protocol/nips/blob/master/17.md): cifratura NIP-44, rumor kind 14, seal kind 13 e gift wrap kind 1059 ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)).
+- Liste inbox firmate dal destinatario (kind 10050), intersecate con i relay autorizzati dal gestore.
+- Autenticazione challenge [NIP-42](https://github.com/nostr-protocol/nips/blob/master/42.md) quando richiesta esplicitamente dal relay.
+- Piani cifrati persistenti, tentativi a intervalli crescenti e un job per ordine/stato; viene riutilizzato lo stesso ID dell'evento firmato.
+- Fallback NIP-04 facoltativo solo dopo una ricerca completa senza inbox; nessun downgrade automatico quando la ricerca fallisce o un inbox rifiuta il gift wrap.
+
+Esempio (sostituire l'URL illustrativo con un inbox compatibile e autorizzato):
+
+```dotenv
+NOSTR_DM_MODE=auto
+NOSTR_DM_ALLOWED_RELAYS=wss://dm.example.org
+NOSTR_DM_LEGACY_FALLBACK=false
+```
+
+Configurare privatamente la chiave di firma del negozio tramite il modello di ambiente. Configurare separatamente i relay di ricerca. Un relay con restrizioni sugli autori può rifiutare i gift wrap firmati con chiavi casuali anche dopo l'autenticazione NIP-42: scegliere inbox compatibili con NIP-17 senza indebolire il relay privato. L'accettazione del relay non equivale alla ricezione nel client. La copia al mittente viene tentata quando appropriato e monitorata separatamente. Non esporre chiavi private, contenuti cifrati o dati dei clienti nelle diagnosi. Cambiare la lista autorizzata non riscrive automaticamente i piani cifrati già in coda.
+
+**Collaudo in produzione:** il 14 dicembre 2026 tutti e tre i messaggi di stato sono stati accettati da un relay compatibile e visualizzati in [Postilla](https://github.com/isolabellart/Postilla). Conferma della copia mittente, notifiche Android in background e compatibilità NIP-04 in Postilla restano verifiche separate.
 
 ### Amministrazione
 
 L'area amministrativa è disponibile in /admin.
 
-- Gestione dei prodotti e delle immagini.
-- Disponibilità dei prodotti e stato delle opere.
-- Ordinamento del catalogo e prodotti selezionati.
+- Gestione di prodotti e immagini, ricerca per titolo nel catalogo Admin, opere nascoste, riordino e prodotti selezionati.
+- Editor responsive delle opere con anteprima visuale, sottotitoli e descrizioni bilingui facoltativi e spedizioni a scomparsa.
+- Stato indipendente dalla disponibilità: in vendita, venduta, regalata, collezione personale, non classificata e nascosta.
 - Contenuti e impostazioni grafiche.
 - Gestione degli ordini, corriere e tracciamento.
 - Notifiche facoltative via email e ntfy.
+
+#### Editor visuale della vetrina
+
+Accedi a `/admin` con il PIN amministrativo e apri **La vetrina**
+(**Storefront** in inglese). L'area di lavoro affianca i controlli di modifica
+a un'anteprima visuale in tempo reale del negozio.
+
+- Seleziona una pagina o sezione, tra cui homepage, catalogo, About,
+  Commissioni, spedizioni e piè di pagina.
+- Modifica identità del negozio, loghi, tipografia, colori, navigazione,
+  testi editoriali e prodotti in evidenza. Gestisci le lingue disponibili
+  nelle Preferenze e seleziona la lingua da modificare dove previsto.
+- Passa tra layout desktop e smartphone, aspetto chiaro e scuro,
+  oppure espandi l'anteprima.
+- Le modifiche ai campi visuali supportati appaiono nell'anteprima prima
+  del salvataggio. Seleziona **Salva** per pubblicarle o **Annulla** per
+  scartare quelle non salvate.
+
+L'anteprima editoriale fa parte dell'amministrazione autenticata, anche
+nelle normali build di produzione. Non attivare i flag globali della demo
+`VITE_PREVIEW_MODE` o `PREVIEW_MODE` sul negozio reale per usare l'editor.
+L'anteprima incorporata serve al controllo grafico, non a checkout reali,
+mance Lightning, login Nostr o invio di richieste di commissione.
+Gli embed esterni e alcuni contenuti Nostr sono intenzionalmente limitati.
+
+Servi amministrazione e vetrina dalla stessa origine. Se aggiungi
+intestazioni di sicurezza al reverse proxy, assicurati che consentano
+l'iframe editoriale autenticato della stessa origine
+(`/?atelierPreview=1`), senza disabilitare globalmente le protezioni
+contro l'incorporamento. Se l'editor non si carica, controlla sessione
+Admin, console del browser e intestazioni del proxy (in particolare CSP
+e X-Frame-Options). Compila il client con `VITE_PREVIEW_MODE=false` in produzione.
+
+#### Notifiche del commerciante con ntfy
+
+Bancarella supporta notifiche autenticate [ntfy](https://ntfy.sh/), anche tramite un'istanza auto-ospitata. È stata collaudata un'istanza privata con ricezione riuscita su Android. Utilizzare un topic privato, account separati per scrittura e lettura e HTTPS per le connessioni remote. Non inviare dati dei clienti o degli ordini a topic pubblici non autenticati.
+
+```dotenv
+NTFY_URL=https://ntfy.example.org
+NTFY_TOPIC=shop-private
+NTFY_USER=shop-publisher
+NTFY_PASSWORD=
+NTFY_PRIORITY=high
+NTFY_TITLE_PREFIX=Il mio negozio
+```
+
+Inserire privatamente le credenziali reali; è possibile anche un URL loopback sullo stesso host se ntfy ascolta localmente. Iscriversi con un account di sola lettura separato. L'accettazione HTTP non garantisce la visualizzazione della notifica sul telefono. ntfy è facoltativo e distinto dai DM Nostr.
 
 ### Tecnologie
 
@@ -395,10 +607,17 @@ Versioni Node.js supportate dall'applicazione completa:
 - Node.js 24.15.0 o successiva della serie 24.x.
 - Node.js 26 o successiva.
 
-Per una nuova installazione, dalla radice del repository:
+Per una nuova installazione di prova della revisione documentata in una nuova directory:
 
-    (cd server && npm ci)
-    (cd client && npm ci && npm run build)
+```bash
+git clone https://github.com/isolabellart/Bancarella.git
+cd Bancarella
+git checkout --detach 77c1c8342556a2ad9b291555d5a942d25d2a428f
+(cd server && npm ci)
+(cd client && npm ci && VITE_PREVIEW_MODE=false npm run build)
+```
+
+Usare una copia non di produzione e dati sintetici per la valutazione. Verificare dipendenze e script di installazione prima di procedere. Non eseguire questi comandi nella directory live.
 
 Creare la configurazione senza sovrascriverne
 una eventualmente esistente:
@@ -458,6 +677,58 @@ o systemd.
 Aprire /admin e completare la configurazione
 prima di accettare ordini.
 
+### Email per commissioni e contatti (SMTP)
+
+La pagina pubblica Commissioni include un modulo che invia le richieste
+a una casella controllata dal commerciante. Configura SMTP nel file
+privato `.env` del server (vedi [server/.env.example](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/server/.env.example)).
+Ad esempio, per un provider con invio SMTP autenticato e STARTTLS:
+
+```dotenv
+SMTP_ENABLED=true
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=shop@example.com
+SMTP_PASS=
+SMTP_FROM_NAME=Il mio negozio
+SMTP_FROM_ADDRESS=shop@example.com
+SMTP_ENVELOPE_FROM=shop@example.com
+SMTP_COMMISSIONS_TO=commissions@example.com
+```
+
+Sostituisci tutti i valori di esempio con quelli del tuo provider e
+inserisci privatamente la password SMTP o la password specifica
+dell'applicazione. Per TLS implicito (di norma sulla porta 465), usa la
+porta richiesta dal provider e `SMTP_SECURE=true`. Mantieni attiva la
+verifica dei certificati TLS.
+
+**`SMTP_COMMISSIONS_TO` è obbligatorio per recapitare le commissioni.**
+Indica un singolo indirizzo destinatario, distinto nella configurazione
+dal mittente e dalle email sullo stato degli ordini. Se lasciato vuoto,
+l'invio non è disponibile anche quando SMTP è attivo. Il modulo di
+contatto può rimanere visibile.
+
+Bancarella usa il mittente e il destinatario configurati dal negozio;
+l'indirizzo del visitatore è impostato come Reply-To. Il messaggio
+contiene nome, indirizzo email e testo su righe separate. Premi Rispondi
+nel programma di posta per rispondere direttamente al visitatore.
+
+Dopo aver modificato `.env`, riavvia soltanto il processo del negozio
+per caricare la configurazione. Invia una richiesta di prova dalla pagina
+pubblica Commissioni usando i tuoi dati di test e verifica ricezione e
+Reply-To. L'anteprima editoriale e la demo globale non inviano richieste
+reali. L'accettazione SMTP non garantisce da sola la consegna nella casella.
+
+Se compare "Impossibile inviare il messaggio. Riprova più tardi",
+verifica l'attivazione SMTP, l'host, la modalità TLS, le credenziali,
+il mittente, il mittente di busta e il destinatario delle commissioni.
+Controlla i log del provider e la cartella spam senza esporre credenziali
+o messaggi dei clienti. Il modulo verifica inoltre i campi obbligatori e
+limita i tentativi a tre per IP e trenta globali ogni 15 minuti per processo
+server. Evita invii di prova ripetuti. Mantieni `.env` privato e non
+inserirlo mai nel repository.
+
 ### Sicurezza e backup
 
 - Non committare file .env, credenziali o chiavi private.
@@ -476,25 +747,40 @@ Le funzionalità devono essere validate sul relativo
 branch prima di essere considerate pronte per
 la produzione.
 
-In ambiente isolato la versione `b69592e` ha superato
-242 test automatici e la compilazione del frontend per
-la produzione. Il collaudo dei pagamenti reali e del deploy
-rimane una fase separata.
+Il 14 dicembre 2026 la revisione [`77c1c83`](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f) ha superato 181 test server e 95 test client (276 totali) su Debian 13, con build di produzione riuscita e nessuna vulnerabilità segnalata da npm audit in quel momento. Il [workflow GitHub Actions](https://github.com/isolabellart/Bancarella/actions/runs/49372002790) ha superato client e server; il job macOS è stato annullato e il successivo Studio smoke test isolato su Apple Silicon è riuscito localmente. La revisione è stata distribuita sul negozio reale, con health check positivi e un ordine Lightning reale i cui tre aggiornamenti NIP-17 sono stati ricevuti in Postilla. È riuscita anche la ricezione di una notifica sintetica tramite un'istanza ntfy privata. Queste verifiche non sono una garanzia assoluta di sicurezza.
+
+#### Roadmap
+
+- Consolidare le modifiche collaudate nel ramo predefinito; proseguire gli audit di pagamenti, abusi del checkout, privacy e dipendenze.
+- Migliorare la diagnostica DM, la copia mittente, la compatibilità legacy e i test delle notifiche in background.
+- Continuare a perfezionare la presentazione delle opere, l'amministrazione e l'indicizzazione rispettosa dei diritti.
+- A progetto stabile, studiare installazione guidata autonoma per macOS, Windows e Linux, pacchetti Docker/NAS, Umbrel e StartOS. Sono obiettivi futuri, non release disponibili.
 
 ### Origini e licenza
 
-Bancarella nasce da
+Bancarella è un progetto derivato, sviluppato autonomamente a partire da
 [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas).
+I crediti e le attribuzioni di copyright esistenti restano agli autori originali,
+a IsolabellArt e ai rispettivi contributori; la cronologia Git documenta le modifiche.
 
-Viene mantenuto il riconoscimento del progetto
-originale e dei suoi contributori.
+La revisione documentata di Bancarella adotta la **GNU General Public License, versione 3 (GPL-3.0)** per
+i propri contributi software e per il software combinato coperto dalla licenza,
+nel rispetto dei diritti dei rispettivi titolari. Vedi [LICENSE](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/LICENSE).
+BoltCanvas ha pubblicato la stessa licenza nel
+[commit c06ae2d](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8).
+Lo sviluppo autonomo non comporta un cambio di titolarità del codice ereditato.
 
-Al 12 dicembre 2026 non è stata individuata una
-licenza a livello di repository in entrambi i progetti.
+Bancarella contiene modifiche rispetto a BoltCanvas, documentate nella cronologia
+Git con le relative date. I componenti di terzi mantengono le proprie licenze e
+attribuzioni. La distribuzione di binari coperti deve rispettare la GPL, compresa
+la disponibilità del sorgente corrispondente. I contenuti caricati dai commercianti
+(comprese opere, fotografie e dati dei clienti) non sono concessi con la licenza
+del software; non vengono concessi diritti separati su marchi o opere.
+I diritti sulle risorse già presenti nel repository vanno valutati singolarmente.
 
-I diritti e le autorizzazioni per la redistribuzione
-indipendente devono essere chiariti. Non viene
-attribuita una nuova licenza al codice ereditato.
+La licenza upstream è stata verificata il 14 dicembre 2026. La copertura delle
+revisioni ereditate e dei contributi di terzi deve essere confermata prima
+della distribuzione indipendente. Vedi [verifica delle licenze](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/licensing-review.md).
 
 ---
 
