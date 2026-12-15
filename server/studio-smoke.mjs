@@ -73,6 +73,28 @@ async function check(previous) {
       assert.equal((await post(valuation+"/restore",{id:approved.backups[0].id,confirm:true})).status,200);
       assert.equal((await readValuation()).active,0);
     }
+    const shippingPath="/api/admin/valuation/shipping/preset";
+    assert.equal((await get(shippingPath)).status,401);
+    const readShipping=async(unit="")=>(await fetch(origin+shippingPath+unit,{headers:{cookie}})).json();
+    let shipping=await readShipping();
+    assert.equal(shipping.unit,previous?"CHF":"sats");
+    assert.equal(shipping.rows.filter(r=>!r.productId).length,9);
+    if(!previous){
+      shipping=await readShipping("?unit=CHF");
+      assert.equal(shipping.latest.rate,"74000");
+      const save=await fetch(origin+shippingPath,{method:"PUT",headers:{origin,cookie,"Content-Type":"application/json"},
+        body:JSON.stringify({unit:"CHF",domesticCountry:"IT",token:shipping.token,confirm:true,
+          zones:shipping.rows.filter(r=>!r.productId).map(r=>({id:r.zoneId,name:r.name,countries:r.countries,value:r.zoneId==="domestic"?"20":r.value})),overrides:[]})});
+      assert.equal(save.status,200);
+      shipping=await save.json();
+      assert.equal(shipping.savedUnit,"CHF");
+    }
+    assert.equal(shipping.rows.find(r=>r.zoneId==="domestic"&&!r.productId).value,"20");
+    assert.equal(shipping.rows.find(r=>r.zoneId==="domestic"&&!r.productId).priceSats,28000);
+    if(previous){
+      assert.equal((await post(shippingPath+"/restore",{id:shipping.backups[0].id,token:shipping.token,confirm:true})).status,200);
+      assert.equal((await readShipping()).unit,"sats");
+    }
     const sample=(await (await get("/api/products")).json()).find(p=>p.title==="Demo 03");
     assert.equal((await (await get("/api/products/"+sample.id+"?images=urls")).json()).zoom[0].height,3600);
     let route=previous;

@@ -110,6 +110,7 @@ export default function BulkPricing() {
   const [domesticCountry, setDomesticCountry] = useState(DEFAULT_DOMESTIC_COUNTRY);
   const [hasCustomZones, setHasCustomZones] = useState(false);
   const [showShipping, setShowShipping] = useState(false);
+  const [automaticShipping,setAutomaticShipping]=useState(false);
   const baseFields = useMemo(
     () => BASE_FIELD_DEFS.map((f) => ({ key: f.key, label: t(f.it, f.en) })),
     [t]
@@ -128,6 +129,8 @@ export default function BulkPricing() {
       .get("/admin/settings")
       .then((r) => {
         const data = r.data || {};
+        setAutomaticShipping(!!data.shippingAutomatic);
+        if(data.shippingAutomatic)setShowShipping(false);
         const hasCustom = Array.isArray(data?.shippingZones) && data.shippingZones.length > 0;
         setHasCustomZones(hasCustom);
         const domesticCode = String(data?.shippingDomesticCountry || DEFAULT_DOMESTIC_COUNTRY).toUpperCase();
@@ -249,7 +252,7 @@ export default function BulkPricing() {
       for (const row of dirtyRows) {
         const payload = {
           priceSats: row.automatic ? undefined : Number(row.priceSats),
-          shippingZoneOverrides: buildZoneOverridePayload(row.zoneOverrides)
+          ...(automaticShipping?{}:{shippingZoneOverrides:buildZoneOverridePayload(row.zoneOverrides)})
         };
         await api.put(`/admin/products/${row.id}`, payload);
       }
@@ -281,7 +284,8 @@ export default function BulkPricing() {
           type="button"
           className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10 hover:ring-indigo-400/40"
           onClick={() => setShowShipping((prev) => !prev)}
-          disabled={loading}
+          disabled={loading||automaticShipping}
+          title={automaticShipping?t("Modifica in Preferenze → Tariffe di spedizione","Edit in Preferences → Shipping rates"):undefined}
         >
           {showShipping
             ? t("Nascondi spedizioni", "Hide shipping")

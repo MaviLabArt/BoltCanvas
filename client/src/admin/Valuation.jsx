@@ -22,6 +22,7 @@ function Mode({value,onChange,fixed=true,label}) {
       <option value="dynamic">{t("Dinamico","Dynamic")}</option>
       <option value="hybrid">{t("Ibrido · sats con minimo garantito","Hybrid · sats with a floor")}</option>
     </select>
+    <small>{value==="hybrid"?t("Quantità minima di sats, con valore minimo garantito nella valuta di riferimento.","Minimum sats, with a guaranteed reference-currency floor."):value==="dynamic"?t("Il prezzo in sats segue il valore di riferimento.","Sats follow the reference value."):t("Il prezzo in sats non cambia con il mercato.","Sats stay unchanged as the market moves.")}</small>
   </label>;
 }
 function Quote({state,q=state.latest}) {
@@ -212,7 +213,7 @@ export default function Valuation() {
       if (action!=="load") setMessage(t("Salvataggio completato.","Saved."));
     } catch(e) {
       const code = e.response?.data?.error;
-      setMessage(code==="ACTIVE" ? t("Prima riporta i prodotti automatici a prezzo fisso.","Switch automatic products to fixed pricing first.") :
+      setMessage(code==="ACTIVE" ? t("Prima riporta i prodotti o le spedizioni automatiche a prezzo fisso.","Switch automatic products or shipping rates to fixed pricing first.") :
         code==="CONFLICT" ? t("Dati cambiati. Ricarica e verifica la selezione.","Data changed. Reload and check your selection.") :
         t("Operazione non riuscita. Verifica i valori e la quotazione.","Operation failed. Check values and rate."));
     } finally { setBusy(false); }

@@ -54,6 +54,9 @@ export default function Checkout() {
     notes: ""
   });
   const [paymentMethod, setPaymentMethod] = useState("lightning");
+  const [shippingReview,setShippingReview]=useState(null);
+  const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
+  useEffect(()=>setShippingReview(null),[shippingKey]);
 
   // Prefill Nostr contact if the user is signed in (non-destructive)
   useEffect(() => {
@@ -142,12 +145,29 @@ export default function Checkout() {
     });
   }, [items, form.country, remoteSettings]);
 
-  const shippingUnavailable = shippingQuote.available === false;
-  const shippingSatsDisplay = shippingUnavailable ? null : (shippingQuote.shippingSats || 0);
+  const [serverShipping,setServerShipping]=useState(null);
+  const automaticShipping=!!remoteSettings?.shippingAutomatic&&!PREVIEW_MODE;
+  const [quoteRetry,setQuoteRetry]=useState(0);
+  useEffect(()=>{
+    if(!automaticShipping||!form.country||!items.length||inv)return;
+    let live=true;
+    setServerShipping(null);
+    api.post("/checkout/shipping-quote",{country:form.country,items:items.map(i=>({productId:i.product.id,qty:i.qty}))})
+      .then(({data})=>{if(live&&Number.isSafeInteger(data.shippingSats)&&data.shippingSats>=0)setServerShipping({key:shippingKey,price:data.shippingSats});else if(live)setServerShipping({key:shippingKey,error:true});})
+      .catch(()=>{if(live)setServerShipping({key:shippingKey,error:true});});
+    return()=>{live=false};
+  },[automaticShipping,shippingKey,quoteRetry,inv]);
+  const authoritative=serverShipping?.key===shippingKey?serverShipping:null;
+  const quoteRequired=automaticShipping&&!!form.country&&items.length>0&&!inv;
+  const quoteWaiting=quoteRequired&&(!authoritative||authoritative.error);
+  const shippingUnavailable = quoteRequired ? !!authoritative?.error : shippingQuote.available === false;
+  const reviewed=shippingReview?.key===shippingKey?shippingReview:null;
+  const shippingPending=!!reviewed&&!reviewed.accepted;
+  const shippingSatsDisplay = shippingUnavailable ? null : (reviewed?.accepted?reviewed.price:authoritative?.price??shippingQuote.shippingSats??0);
   const subtotalSats = shippingQuote.subtotalSats ?? subtotal();
   const total = shippingUnavailable
     ? subtotalSats
-    : (shippingQuote.totalSats ?? subtotalSats + (shippingQuote.shippingSats || 0));
+    : subtotalSats+shippingSatsDisplay;
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
     (!paymentConfig?.onchainMinSats || total >= paymentConfig.onchainMinSats);
@@ -391,7 +411,7 @@ export default function Checkout() {
       return;
     }
 
-    if (pricing.changes.length) return;
+    if (pricing.changes.length || shippingPending || quoteWaiting) return;
     if (PREVIEW_MODE) {
       setPreviewReceipt({ total, method: paymentMethod });
       clear();
@@ -403,7 +423,7 @@ export default function Checkout() {
       customer: {
         ...form
       },
-      paymentMethod
+      paymentMethod,expectedShippingSats:shippingSatsDisplay
     };
     try {
       const r = await api.post("/checkout/create-invoice", payload);
@@ -416,6 +436,10 @@ export default function Checkout() {
       setShowPay(true);
     } catch (e) {
       const code = e?.response?.data?.error;
+      if(code==="SHIPPING_CHANGED"&&Number.isSafeInteger(e.response?.data?.shippingSats)&&e.response.data.shippingSats>=0){
+        setShippingReview({key:shippingKey,old:shippingSatsDisplay,price:e.response.data.shippingSats,accepted:false});
+        return;
+      }
       if (code === "PRICE_CHANGED") {
         await pricing.review?.().catch(() => {});
         return alert(tx("Prices changed. Review your total before paying.","I prezzi sono cambiati. Controlla il totale prima di pagare."));
@@ -446,6 +470,12 @@ export default function Checkout() {
       {/* Checkout details */}
       <div className="checkout-form-panel">
         <PriceNotice {...pricing} tx={tx}/>
+        {quoteWaiting&&<aside role="status">{authoritative?.error?tx("Shipping quote unavailable.","Quotazione spedizione non disponibile."):tx("Checking shipping price…","Verifica tariffa di spedizione…")}{authoritative?.error&&<button type="button" onClick={()=>setQuoteRetry(v=>v+1)}>{tx("Retry","Riprova")}</button>}</aside>}
+        {shippingPending && <aside role="alert" className="my-4 p-4 border rounded">
+          <strong>{tx("Shipping price changed","La tariffa di spedizione è cambiata")}</strong>
+          <p>{formatSats(reviewed.old)} → {formatSats(reviewed.price)} sats</p>
+          <button type="button" className="text-action" onClick={()=>setShippingReview(r=>({...r,accepted:true}))}>{tx("Accept new shipping price","Accetta la nuova tariffa")}</button>
+        </aside>}
           <div className="mt-6">
           <div className="checkout-step">
             <span>01</span>
@@ -654,7 +684,7 @@ export default function Checkout() {
         {!inv && (
           <AsyncButton
             className="mt-6 pay-now-btn button-dark checkout-submit"
-            disabled={pricing.changes.length>0}
+            disabled={pricing.changes.length>0||shippingPending||quoteWaiting}
             onClick={submit}
             busyText={paymentMethod === "onchain" ? tx("Creating on-chain request…", "Creazione richiesta on-chain…") : tx("Creating invoice…", "Creazione fattura…")}
           >

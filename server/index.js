@@ -1175,7 +1175,7 @@ app.get("/api/public-settings", async (req, res) => {
         "aboutTitle", "aboutBody", "aboutImage", "aboutTitleIt", "aboutEyebrow", "aboutEyebrowIt", "aboutIntro", "aboutIntroIt", "aboutNoteHeading", "aboutNoteHeadingIt", "aboutBodyIt", "contactNoteIt", "heroPhotoCaption", "heroPhotoCaptionIt", "heroPhotoSignature", "heroPhotoSignatureIt",
         "heroCtaLabel", "heroCtaHref",
         "shippingTitle", "shippingBullet1", "shippingBullet2", "shippingBullet3",
-        "shippingZones", "shippingMode", "shippingDomesticCountry",
+        "shippingZones", "shippingAutomatic", "shippingMode", "shippingDomesticCountry",
         "shippingDomesticPriceSats", "shippingContinentPrices", "shippingOverrides",
         "commissionTitle",
         "commissionBody",
@@ -1615,7 +1615,7 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
   });
 });
 registerValuation(app,requireAdmin,Pricing,!PREVIEW_MODE && (!TEST_MODE || process.env.STUDIO_PRICING === "true"));
-app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), nostrShopPubkey: getShopPubkey() }));
+app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), shippingValuationActive:Pricing.shipping.active(), shippingAutomatic:Pricing.shipping.enabled(), nostrShopPubkey: getShopPubkey() }));
 app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
   const { atelier, coverPhoto } = req.body || {};
   if (coverPhoto !== undefined && (typeof coverPhoto !== "string" || coverPhoto.length > 4200000 ||
@@ -1717,6 +1717,7 @@ app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
     })
     );
   } catch (error) {
+    if(error?.message==="ACTIVE") return pricingError(error,res);
     if (error?.code === "INVALID_NIP05_IDENTITIES") {
       return res.status(400).json({
         ok: false,
@@ -2232,6 +2233,29 @@ app.post("/api/admin/products/reorder", requireAdmin, (req, res) => {
 // ---------------------------------------------------------------------
 // Checkout: create invoice (sats) with PER-PRODUCT shipping
 // ---------------------------------------------------------------------
+function shippingFor(country,entries){
+  const zones=normalizeShippingZones(Settings.getAll().shippingZones);
+  const zone=zones.find(z=>z.countries.includes(country))||zones.find(z=>z.countries.some(c=>c==="ALL"||c==="*"));
+  if(zones.length&&!zone)throw Error("Shipping not available for this country");
+  return Pricing.shipping.checkout(zone,entries);
+}
+app.post("/api/checkout/shipping-quote",async(req,res)=>{
+  res.set("Cache-Control","no-store");
+  try{
+    const {country,items}=req.body||{};
+    if(typeof country!=="string"||!/^[A-Z]{2}$/.test(country)||!Array.isArray(items)||!items.length||items.length>24||
+      new Set(items.map(i=>i?.productId)).size!==items.length||items.some(i=>!i||typeof i.productId!=="string"||!Number.isSafeInteger(i.qty)||i.qty<1||i.qty>99))
+      return res.status(400).json({error:"Invalid cart"});
+    if(Pricing.shipping.enabled())await Pricing.shippingQuote();
+    const entries=items.map(i=>{
+      const p=Products.get(i.productId,{includeImages:false});
+      if(!p||p.artworkStatus!=="for_sale"||!p.available||p.hidden||i.qty>maxPurchasableForProduct(p))throw Error("Item not available");
+      return {...i,shippingZoneOverrides:p.shippingZoneOverrides};
+    });
+    const result=shippingFor(country,entries);
+    return res.json({shippingSats:result.amount});
+  }catch(e){return res.status(e.message==="PRICE_UNAVAILABLE"?409:400).json({error:e.message==="PRICE_UNAVAILABLE"?"PRICE_UNAVAILABLE":"Shipping unavailable"});}
+});
 app.post("/api/checkout/create-invoice", async (req, res) => {
   try {
     const { items } = req.body || {};
@@ -2294,6 +2318,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
           (i.qty !== undefined && (!Number.isSafeInteger(i.qty) || i.qty < 1)))) {
       return res.status(400).json({error:"Invalid or duplicate cart entry"});
     }
+    if(Pricing.shipping.enabled())await Pricing.shippingQuote();
     Pricing.guard(items);
     const loaded = items.map(({ productId, qty }) => {
       const p = Products.get(productId, { includeImages: false });
@@ -2312,29 +2337,13 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     });
 
     const subtotal = loaded.reduce((x, it) => x + it.priceSats * Math.max(1, it.qty || 1), 0);
-    const settings = Settings.getAll();
-    const zones = normalizeShippingZones(settings.shippingZones);
-    let shipping = 0;
-
-  if (zones.length > 0) {
-    const upperCountry = country || "";
-    const direct = zones.find((z) => (z.countries || []).includes(upperCountry));
-    const fallback = zones.find((z) => (z.countries || []).some((c) => c === "ALL" || c === "*"));
-      const zone = direct || fallback;
-      if (!zone) {
-        return res.status(400).json({ error: "Shipping not available for this country" });
-      }
-      shipping = loaded.reduce(
-        (x, it) => {
-        const perItem = resolveZonePriceForProduct(zone, it);
-        const qty = Math.max(1, Number(it.qty) || 1);
-        return x + perItem * qty;
-        },
-        0
-      );
-  } else {
-    shipping = 0;
-  }
+    function checkShipping(quote,expected){
+      if((quote.indexed||expected!==undefined)&&expected!==quote.amount)
+        throw Object.assign(Error("SHIPPING_CHANGED"),{shippingSats:quote.amount});
+    }
+    const shippingQuote=shippingFor(country,loaded);
+    checkShipping(shippingQuote,req.body?.expectedShippingSats);
+    const shipping=shippingQuote.amount;
     const total = subtotal + shipping;
     if (!Number.isSafeInteger(total) || total <= 0) return res.status(400).json({error:"Invalid total"});
     if (paymentMethod === "onchain" && ONCHAIN_MIN_SATS > 0 && total < ONCHAIN_MIN_SATS) {
@@ -2394,6 +2403,8 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     }
     // Revalidate after asynchronous wallet/contact resolution, before either provider starts.
     Pricing.guard(loaded.map(i => ({productId:i.productId, qty:i.qty, expectedPriceSats:i.priceSats})));
+    const currentShipping=shippingFor(country,loaded.map(i=>({...i,shippingZoneOverrides:Products.get(i.productId,{includeImages:false}).shippingZoneOverrides})));
+    checkShipping(currentShipping,shipping);
     const baseOrderPayload = {
       clientId,
       items: loaded,
@@ -2538,6 +2549,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       invoiceId: inv?.invoiceId || ""
     });
   } catch (e) {
+    if(e.message==="SHIPPING_CHANGED")return res.status(409).json({error:e.message,shippingSats:e.shippingSats});
     if (["PRICE_CHANGED","PRICE_UNAVAILABLE"].includes(e.message)) {
       return res.status(409).json({error:e.message});
     }

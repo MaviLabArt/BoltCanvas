@@ -859,7 +859,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
       heightCm: toNumOrNull(heightCm),
       depthCm: toNumOrNull(depthCm),
       showDimensions: !!showDimensions,
-      shippingZoneOverrides: buildZoneOverridePayload(zoneOverrides),
+      ...(previewSettings?.shippingAutomatic?{}:{shippingZoneOverrides:buildZoneOverridePayload(zoneOverrides)}),
     };
 
     try {
@@ -1233,7 +1233,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                   "Shipping prices come from Settings (domestic/continents/overrides). Leave empty to use the preset or enter a value to override this listing."
                 )}
               </div>
-              {presetZones.length === 0 ? (
+              {previewSettings?.shippingAutomatic ? <p>{t("Le tariffe in valuta si modificano in Preferenze → Tariffe di spedizione, anche per questa opera.","Edit reference-currency rates in Preferences → Shipping rates, including this work.")}</p> : presetZones.length === 0 ? (
                 <div className="text-xs text-white/60">
                   {t("Nessun preset definito. Configura le zone in Impostazioni.", "No presets defined. Configure zones in Settings.")}
                 </div>

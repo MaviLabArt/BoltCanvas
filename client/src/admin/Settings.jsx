@@ -1,4 +1,5 @@
 import LogoEditor from "./LogoEditor.jsx";
+import ShippingValuation from "./ShippingValuation.jsx";
 import TipPreview from "../components/TipPreview.jsx";
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
@@ -464,7 +465,7 @@ export default function Settings({ preferences=false }) {
         shippingContinentPrices: normalizedContinentPrices,
         shippingOverrides: normalizedOverrides
       });
-      const { nostrBlockedHashtags: _dropBlockedHashtags, ...stateWithoutBlockedHashtags } = s;
+      const { nostrBlockedHashtags: _dropBlockedHashtags, shippingValuationActive: _shippingValuationActive, shippingAutomatic: _shippingAutomatic, ...stateWithoutBlockedHashtags } = s;
 
       const normalizedNip05Aliases = (
         s.nostrAdditionalNip05Identities || []
@@ -563,11 +564,11 @@ export default function Settings({ preferences=false }) {
         {!preferences && secondary && (section.startsWith("link") || ["intro","identity","navigation","catalogue","delivery","bio","commissions","footer"].includes(section)) &&
           <div className="desk-tools">{["en",secondary].map(code=><button type="button" key={code}
             aria-pressed={lang===code} onClick={()=>setLanguage(code)}>{code.toUpperCase()}</button>)}</div>}
-        <button type="button" disabled={!dirty || saving} onClick={()=>{
+        {(section!=="shipping-rates"||dirty) && <><button type="button" disabled={!dirty || saving} onClick={()=>{
           setS(saved); setMessage(""); setError("");
         }}>{t("Annulla","Cancel")}</button>
         <AsyncButton onClick={save} loading={saving} disabled={!dirty}
-          busyText={t("Salvo…", "Saving…")}>{t("Salva", "Save")}</AsyncButton>
+          busyText={t("Salvo…", "Saving…")}>{t("Salva", "Save")}</AsyncButton></>}
         {error ? <p role="alert">{error}</p> : <p role="status">{dirty
           ? t("Modifiche da salvare", "Unsaved changes") : message}</p>}
       </div>
@@ -757,176 +758,11 @@ export default function Settings({ preferences=false }) {
       )}
       {section==="shipping-rates" && (
         <section id="shipping-rates" className="admin-settings-section">
-      {/* --- SHIPPING PRESET --- */}
-      <div className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
-        <div className="flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
-          <div className="flex-1">
-            <div className="text-lg font-semibold">{t("Preset spedizione", "Shipping preset")}</div>
-            <div className="text-sm text-white/60">
-              {t("Tre livelli: domestico, continenti, override per singoli paesi. Generiamo le zone automaticamente.", "Three tiers: domestic, continents, overrides for single countries. We generate the zones for you.")}
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Paese domestico", "Domestic country")}</label>
-              <select
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={s.shippingDomesticCountry}
-                onChange={(e) => setS({ ...s, shippingDomesticCountry: e.target.value })}
-              >
-                {COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Prezzo domestico (sats)", "Domestic price (sats)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className={`w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ${
-                  validation.errors.domesticPrice ? "ring-rose-400/70 bg-rose-950/20" : "ring-white/10"
-                }`}
-                value={s.shippingDomesticPriceSats}
-                onChange={(e) => setS({ ...s, shippingDomesticPriceSats: e.target.value })}
-                placeholder="0"
-              />
-              {validation.errors.domesticPrice ? (
-                <div className="text-xs text-amber-300 mt-1">{validation.errors.domesticPrice}</div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {CONTINENT_GROUPS.map((g) => (
-              <div key={g.key}>
-                <label className="block text-sm text-white/70 mb-1">{g.label}</label>
-                <input
-                  type="number"
-                  min={0}
-                  step="1"
-                  className={`w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ${
-                    validation.errors.continentPrices?.[g.key]
-                      ? "ring-rose-400/70 bg-rose-950/20"
-                      : "ring-white/10"
-                  }`}
-                  value={continentPrices?.[g.key] ?? 0}
-                  onChange={(e) =>
-                    setS((prev) => ({
-                      ...prev,
-                      shippingContinentPrices: { ...(prev.shippingContinentPrices || {}), [g.key]: e.target.value }
-                    }))
-                  }
-                  placeholder="0"
-                />
-                {validation.errors.continentPrices?.[g.key] ? (
-                  <div className="text-xs text-amber-300 mt-1">
-                    {validation.errors.continentPrices[g.key]}
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-3 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="font-semibold">{t("Override per paese", "Country overrides")}</div>
-              <div className="flex-1" />
-              <button
-                type="button"
-                className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10"
-                onClick={addOverride}
-              >
-                {t("Aggiungi override", "Add override")}
-              </button>
-            </div>
-            {overrides.length === 0 && (
-              <div className="text-white/60 text-sm">
-                {t("Nessun override. Useremo domestico/continente.", "No overrides. We’ll use domestic/continent pricing.")}
-              </div>
-            )}
-            <div className="grid gap-3">
-              {overrides.map((ov, idx) => (
-                <div key={idx} className="grid md:grid-cols-3 gap-2 items-end">
-                  <div>
-                    <label className="block text-xs text-white/60 mb-1">{t("Paese", "Country")}</label>
-                    <select
-                      className={`w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ${
-                        validation.errors.overrides[idx]?.country
-                          ? "ring-rose-400/70 bg-rose-950/20"
-                          : "ring-white/10"
-                      }`}
-                      value={ov.country || ""}
-                      onChange={(e) => updateOverride(idx, { country: e.target.value })}
-                    >
-                      <option value="">{t("Seleziona", "Select")}</option>
-                      {COUNTRIES.map((c) => (
-                        <option key={c.code} value={c.code}>{c.name}</option>
-                      ))}
-                    </select>
-                    {validation.errors.overrides[idx]?.country ? (
-                      <div className="text-xs text-amber-300 mt-1">
-                        {validation.errors.overrides[idx].country}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div>
-                    <label className="block text-xs text-white/60 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="1"
-                      className={`w-full px-3 py-2 rounded-xl bg-slate-950 ring-1 ${
-                        validation.errors.overrides[idx]?.price
-                          ? "ring-rose-400/70 bg-rose-950/20"
-                          : "ring-white/10"
-                      }`}
-                      value={ov.priceSats ?? 0}
-                      onChange={(e) => updateOverride(idx, { priceSats: e.target.value })}
-                    />
-                    {validation.errors.overrides[idx]?.price ? (
-                      <div className="text-xs text-amber-300 mt-1">
-                        {validation.errors.overrides[idx].price}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex items-end">
-                    <button
-                      type="button"
-                      className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 h-[42px]"
-                      onClick={() => removeOverride(idx)}
-                    >
-                      {t("Rimuovi", "Remove")}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-slate-900 ring-1 ring-white/10 p-3">
-            <div className="font-semibold mb-2">{t("Anteprima zone generate", "Generated zones preview")}</div>
-            <div className="grid gap-2 md:grid-cols-2">
-              {buildSimpleZones({
-                ...s,
-                shippingContinentPrices: continentPrices,
-                shippingOverrides: overrides
-              }).map((z, idx) => (
-                <div key={idx} className="rounded-xl bg-slate-950 ring-1 ring-white/10 p-2 text-sm">
-                  <div className="font-medium">{z.name}</div>
-                  <div className="text-white/60 truncate">{(z.countries || []).join(",")}</div>
-                  <div className="text-white/80 mt-1">{t("Prezzo", "Price")}: {z.priceSats} sats</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
+          <ShippingValuation dirty={dirty} onSaved={async()=>{
+            const {data}=await api.get("/admin/settings");
+            const next={...s,...hydrateSimplePresetFromZones(data)};
+            setS(next);setSaved(next);void refresh();
+          }}/>
         </section>
       )}
       {section==="nostr" && (

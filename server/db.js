@@ -1276,6 +1276,7 @@ export const Products = {
     const createdAt = now();
     const displayOrder = createdAt;
     const normalizedOverrides = normalizeZoneOverridesInput(shippingZoneOverrides);
+    if(Pricing.shipping.enabled()&&normalizedOverrides.length)throw Error("ACTIVE");
     const uniqueFlag = !!isUnique;
     const qtyInput = Number(quantityAvailable);
     const qtyValue = uniqueFlag ? 1 : (Number.isFinite(qtyInput) && qtyInput >= 0 ? Math.floor(qtyInput) : null);
@@ -1346,6 +1347,7 @@ export const Products = {
       ? normalizeZoneOverridesInput(patch.shippingZoneOverrides)
       : (Array.isArray(cur.shippingZoneOverrides) ? cur.shippingZoneOverrides : []);
 
+    if(patch.shippingZoneOverrides!==undefined) Pricing.shipping.guardProduct(id,normalizedOverrides);
     const nextIsUnique = patch.isUnique !== undefined ? !!patch.isUnique : !!cur.isUnique;
     let nextQuantity;
     if (nextIsUnique) {
@@ -2162,6 +2164,7 @@ export const Settings = {
       shippingBullet2: full.shippingBullet2,
       shippingBullet3: full.shippingBullet3,
       shippingZones: full.shippingZones,
+      shippingAutomatic: Pricing.shipping.enabled(),
       shippingMode: full.shippingMode,
       shippingDomesticCountry: full.shippingDomesticCountry,
       shippingDomesticPriceSats: full.shippingDomesticPriceSats,
@@ -2226,6 +2229,7 @@ export const Settings = {
     // ✨ Signature (admin)
     smtpSignature
   }) {
+    Pricing.shipping.guardSettings({shippingZones,shippingMode,shippingDomesticCountry,shippingDomesticPriceSats,shippingContinentPrices,shippingOverrides});
     let validatedNip05Identities;
 
     if (

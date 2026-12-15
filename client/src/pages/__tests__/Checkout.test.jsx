@@ -220,4 +220,25 @@ describe("Checkout page", () => {
       expect(screen.getByText(/Pay with Lightning/)).toBeInTheDocument();
     });
   });
+
+  it("requires explicit acceptance of a changed shipping quote before retrying payment",async()=>{
+    apiPost.mockRejectedValueOnce({response:{data:{error:"SHIPPING_CHANGED",shippingSats:26000}}});
+    const Checkout=(await import("../Checkout.jsx")).default;
+    await act(async()=>{render(<MemoryRouter><Checkout/></MemoryRouter>)});
+    await act(async()=>{
+      for(const [label,value] of [["Name","Test"],["Surname","Buyer"],["Address","Test 1"],["City","Town"],["Province / State","TS"],["Postal code","12345"],["Phone number","123"],["Email","buyer@example.com"]]){
+        await userEvent.type(screen.getByPlaceholderText(label),value);
+      }
+      await userEvent.selectOptions(screen.getByRole("combobox"),"IT");
+      await userEvent.click(screen.getByText("Pay Now"));
+    });
+    expect(await screen.findByText("Shipping price changed")).toBeInTheDocument();
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByText("Pay Now"));
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByText("Accept new shipping price"));
+    await userEvent.click(screen.getByText("Pay Now"));
+    await waitFor(()=>expect(apiPost).toHaveBeenCalledTimes(2));
+    expect(apiPost).toHaveBeenLastCalledWith("/checkout/create-invoice",expect.objectContaining({expectedShippingSats:26000}));
+  });
 });

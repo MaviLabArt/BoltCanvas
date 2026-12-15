@@ -80,17 +80,19 @@ A visual administration area for managing the shop, not just its settings.
 
 [Valuation & Pricing](docs/artwork-pricing.md) is optional. Keep fixed sats, choose a private reference value or set a floor. Artists can use a coefficient and preview a batch before approval. Customers pay only in Bitcoin.
 
+[Shipping rates](docs/shipping-valuation.md) can remain fixed in sats or be set in a private reference currency (EUR, USD, CHF, GBP, CAD, AUD or JPY), independently of artwork prices. Bancarella converts shipping costs at checkout using a verified exchange rate and locks the invoice amount.
+
 ### Getting started
 
 Bancarella is built with React, Vite, Tailwind CSS, Node.js, Express, SQLite, nostr-tools, Sharp and OpenSeadragon.
 
 Use Node.js 24 LTS (24.15 or later), persistent storage and a server you control. A small production shop can start with 2 vCPUs, 4 GB RAM and 40 GB SSD; allow additional space for images and backups.
 
-The features described here are available in the [deployed development revision](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f); integration into the default branch is ongoing. The project is still in active development.
+The default branch contains the integrated features described here. The project is still in active development.
 
 - [Installation and configuration guide](https://github.com/isolabellart/Bancarella/blob/1de28f01e3f6c5e1cdc7c5667b5378b42a70b32e/README.md) — payments, SMTP, Nostr, ntfy and hosting.
-- [Environment template](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/server/.env.example) — keep real credentials outside Git.
-- [Deep Zoom documentation](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/artwork-deep-zoom.md).
+- [Environment template](server/.env.example) — keep real credentials outside Git.
+- [Deep Zoom documentation](docs/artwork-deep-zoom.md).
 
 Use synthetic data for evaluation. Configure HTTPS, protect administrative access, keep consistent SQLite backups and verify payments before going live.
 
@@ -102,7 +104,7 @@ Further improvements to privacy, payment reliability, notifications, artwork pre
 
 Developed by **[IsolabellArt](https://isolabellart.it.com)** from [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas), with thanks to its original authors and contributors.
 
-The documented revision adopts the [GNU General Public License v3.0](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/LICENSE), following the [upstream license](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8). Existing copyright notices and third-party licenses are preserved. See the [licensing review](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/licensing-review.md) for inherited-code and redistribution considerations. Store content, artwork and trademarks are not granted under the software license.
+The documented revision adopts the [GNU General Public License v3.0](LICENSE), following the [upstream license](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8). Existing copyright notices and third-party licenses are preserved. See the [licensing review](docs/licensing-review.md) for inherited-code and redistribution considerations. Store content, artwork and trademarks are not granted under the software license.
 
 ---
 
@@ -153,17 +155,19 @@ Un ambiente di amministrazione visuale per gestire il negozio, non soltanto le s
 
 [Valutazione e prezzi](docs/artwork-pricing.md) è facoltativa. Mantieni i sats fissi, scegli un valore di riferimento privato o imposta un minimo. Puoi usare il coefficiente d’artista e controllare ogni conversione prima di confermarla. I clienti pagano solo in Bitcoin.
 
+Le [tariffe di spedizione](docs/shipping-valuation.md) possono restare fisse in sats oppure essere impostate in una valuta di riferimento privata (EUR, USD, CHF, GBP, CAD, AUD o JPY), indipendente dal prezzo delle opere. Bancarella calcola il costo in sats al checkout con una quotazione verificata e blocca l’importo della fattura.
+
 ### Per iniziare
 
 Bancarella utilizza React, Vite, Tailwind CSS, Node.js, Express, SQLite, nostr-tools, Sharp e OpenSeadragon.
 
 Utilizza Node.js 24 LTS (24.15 o successivo), spazio persistente e un server sotto il tuo controllo. Per un piccolo negozio, 2 vCPU, 4 GB di RAM e 40 GB SSD sono una base indicativa; prevedi spazio aggiuntivo per immagini e backup.
 
-Le funzionalità descritte sono disponibili nella [revisione di sviluppo in produzione](https://github.com/isolabellart/Bancarella/tree/77c1c8342556a2ad9b291555d5a942d25d2a428f); l'integrazione nel ramo predefinito è in corso. Il progetto è ancora in sviluppo attivo.
+Il ramo predefinito contiene le funzionalità integrate descritte qui. Il progetto è ancora in sviluppo attivo.
 
 - [Guida all'installazione e alla configurazione](https://github.com/isolabellart/Bancarella/blob/1de28f01e3f6c5e1cdc7c5667b5378b42a70b32e/README.md) — pagamenti, SMTP, Nostr, ntfy e hosting.
-- [Modello di configurazione](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/server/.env.example) — mantieni le credenziali reali fuori da Git.
-- [Documentazione Deep Zoom](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/artwork-deep-zoom.md).
+- [Modello di configurazione](server/.env.example) — mantieni le credenziali reali fuori da Git.
+- [Documentazione Deep Zoom](docs/artwork-deep-zoom.md).
 
 Usa dati sintetici per le prove. Configura HTTPS, proteggi l'amministrazione, conserva backup SQLite coerenti e verifica i pagamenti prima di aprire il negozio.
 
@@ -175,7 +179,7 @@ Ulteriori miglioramenti alla privacy, all'affidabilità dei pagamenti, alle noti
 
 Sviluppato da **[IsolabellArt](https://isolabellart.it.com)** a partire da [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas), con gratitudine verso gli autori originali e i contributori.
 
-La revisione documentata adotta la [GNU General Public License v3.0](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/LICENSE), seguendo la [licenza upstream](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8). Le attribuzioni e le licenze dei componenti di terzi sono preservate. Vedi la [verifica delle licenze](https://github.com/isolabellart/Bancarella/blob/77c1c8342556a2ad9b291555d5a942d25d2a428f/docs/licensing-review.md) per le condizioni relative al codice ereditato e alla redistribuzione. Contenuti del negozio, opere e marchi non sono concessi con la licenza del software.
+La revisione documentata adotta la [GNU General Public License v3.0](LICENSE), seguendo la [licenza upstream](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8). Le attribuzioni e le licenze dei componenti di terzi sono preservate. Vedi la [verifica delle licenze](docs/licensing-review.md) per le condizioni relative al codice ereditato e alla redistribuzione. Contenuti del negozio, opere e marchi non sono concessi con la licenza del software.
 
 ---
 

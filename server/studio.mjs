@@ -1,5 +1,6 @@
 // Local development only. No production environment, checkout, notifications or relay access.
 import { studioTestimonials } from "../client/src/nostr/studioTestimonials.js";
+import {CONTINENT_GROUPS} from "../client/src/constants/continents.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
@@ -101,6 +102,7 @@ if (!existing) {
       readFileSync(join(work, "client/public/bancarella/isolabellart-logo.webp")).toString("base64"),
     heroEyebrow: "Local preview · Sample catalogue", heroEyebrowIt: "Anteprima locale · Catalogo di prova",
     contactNote: "Demo · No real orders", contactNoteIt: "Demo · Nessun ordine reale",
+    shippingZones:[{id:"domestic",name:"Italia",countries:["IT"],priceSats:25000},...CONTINENT_GROUPS.map((g,i)=>({id:"ct-"+g.key,name:g.label,countries:g.countries,priceSats:35000+i*5000})),{id:"all",name:"Worldwide",countries:["ALL"],priceSats:65000}],
     featuredProductId: ids[1], featuredProductId2: ids[2], homepageThoughtsEnabled: false
   });
 }
@@ -121,9 +123,9 @@ app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
   finally { relayCheck=null; }
 });
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore)|studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
-  ["PUT", /^\/api\/admin\/(?:valuation|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
+  ["PUT", /^\/api\/admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);
 const resolve = createRequire(join(client, "package.json")).resolve;

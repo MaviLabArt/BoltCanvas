@@ -24,3 +24,30 @@
 @media(max-width:600px){.admin-shell .vp-row {grid-template-columns:1fr 1fr;gap:10px}.admin-shell .vp-actions button {flex:auto}}
 .admin-shell .desk .vp .vp-actions button {width:auto}
 .admin-shell .vp :is(input,select,button):focus-visible {outline:2px solid var(--admin-accent);outline-offset:2px}
+
+/* Shipping fields align to the control, not to the sats helper underneath. */
+.admin-shell .vp-shipping {container-type:inline-size}
+.admin-shell .vp-shipping :is(.vp-shipping-top,.vp-shipping-zone) {
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+}
+.admin-shell .vp-shipping :is(.vp-shipping-top,.vp-shipping-zone)>label {
+  display:block;
+  min-width:0;
+}
+.admin-shell .vp-shipping :is(.vp-shipping-top,.vp-shipping-zone) :is(input,select,button) {
+  box-sizing:border-box;
+  height:44px;
+}
+.admin-shell .vp-shipping .vp-shipping-action button {width:100%}
+@container (min-width:460px) {
+  .admin-shell .vp-shipping .vp-shipping-zone {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  }
+  .admin-shell .vp-shipping .vp-shipping-action {padding-top:calc(.91rem * 1.5)}
+}
+@container (min-width:620px) {
+  .admin-shell .vp-shipping .vp-shipping-top {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+}
