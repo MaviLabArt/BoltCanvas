@@ -13,19 +13,19 @@ The Dark Atelier — IsolabellArt storefront and Bancarella administration. Clic
 
 <table>
   <tr>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/01-home.webp"><img src="docs/screenshots/dark-atelier/01-home.webp" width="280" alt="Home"></a><br><sub>Home</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/02-paintings.webp"><img src="docs/screenshots/dark-atelier/02-paintings.webp" width="280" alt="Paintings / Dipinti"></a><br><sub>Paintings / Dipinti</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/03-about.webp"><img src="docs/screenshots/dark-atelier/03-about.webp" width="280" alt="About / Chi sono"></a><br><sub>About / Chi sono</sub></td>
+    <td width="33%" align="center"><a href="images/01-home.webp"><img src="images/01-home.webp" width="280" alt="Home"></a><br><sub>Home</sub></td>
+    <td width="33%" align="center"><a href="images/02-paintings.webp"><img src="images/02-paintings.webp" width="280" alt="Paintings / Dipinti"></a><br><sub>Paintings / Dipinti</sub></td>
+    <td width="33%" align="center"><a href="images/03-about.webp"><img src="images/03-about.webp" width="280" alt="About / Chi sono"></a><br><sub>About / Chi sono</sub></td>
   </tr>
   <tr>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/04-commissions.webp"><img src="docs/screenshots/dark-atelier/04-commissions.webp" width="280" alt="Commissions / Commissioni"></a><br><sub>Commissions / Commissioni</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/05-admin-overview.webp"><img src="docs/screenshots/dark-atelier/05-admin-overview.webp" width="280" alt="Admin · Overview / Panoramica"></a><br><sub>Admin · Overview / Panoramica</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/06-admin-catalogue.webp"><img src="docs/screenshots/dark-atelier/06-admin-catalogue.webp" width="280" alt="Admin · Catalogue / Catalogo"></a><br><sub>Admin · Catalogue / Catalogo</sub></td>
+    <td width="33%" align="center"><a href="images/04-commissions.webp"><img src="images/04-commissions.webp" width="280" alt="Commissions / Commissioni"></a><br><sub>Commissions / Commissioni</sub></td>
+    <td width="33%" align="center"><a href="images/05-admin-overview.webp"><img src="images/05-admin-overview.webp" width="280" alt="Admin · Overview / Panoramica"></a><br><sub>Admin · Overview / Panoramica</sub></td>
+    <td width="33%" align="center"><a href="images/06-admin-catalogue.webp"><img src="images/06-admin-catalogue.webp" width="280" alt="Admin · Catalogue / Catalogo"></a><br><sub>Admin · Catalogue / Catalogo</sub></td>
   </tr>
   <tr>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/07-admin-storefront.webp"><img src="docs/screenshots/dark-atelier/07-admin-storefront.webp" width="280" alt="Admin · Storefront / Vetrina"></a><br><sub>Admin · Storefront / Vetrina</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/08-admin-services.webp"><img src="docs/screenshots/dark-atelier/08-admin-services.webp" width="280" alt="Admin · Services / Servizi"></a><br><sub>Admin · Services / Servizi</sub></td>
-    <td width="33%" align="center"><a href="docs/screenshots/dark-atelier/09-admin-preferences.webp"><img src="docs/screenshots/dark-atelier/09-admin-preferences.webp" width="280" alt="Admin · Preferences / Preferenze"></a><br><sub>Admin · Preferences / Preferenze</sub></td>
+    <td width="33%" align="center"><a href="images/07-admin-storefront.webp"><img src="images/07-admin-storefront.webp" width="280" alt="Admin · Storefront / Vetrina"></a><br><sub>Admin · Storefront / Vetrina</sub></td>
+    <td width="33%" align="center"><a href="images/08-admin-services.webp"><img src="images/08-admin-services.webp" width="280" alt="Admin · Services / Servizi"></a><br><sub>Admin · Services / Servizi</sub></td>
+    <td width="33%" align="center"><a href="images/09-admin-preferences.webp"><img src="images/09-admin-preferences.webp" width="280" alt="Admin · Preferences / Preferenze"></a><br><sub>Admin · Preferences / Preferenze</sub></td>
   </tr>
 </table>
 
