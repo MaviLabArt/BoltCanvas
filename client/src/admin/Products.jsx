@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import api from "../services/api.js";
 import { absoluteApiUrl } from "../services/api.js";
-import { compressImageFile } from "../utils/image.js";
+
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
+import { languages } from "../store/atelier.js";
+import ArtworkDraftPreview from "./components/ArtworkDraftPreview.jsx";
 import {
   buildPresetZonesFromSettings,
   makeInitialZoneOverrideState,
@@ -32,21 +34,6 @@ function sanitizeImagePayload(list = []) {
     .filter(Boolean);
 }
 
-function filesToDataURLs(fileList, limit = 5) {
-  // (kept for back-compat if ever reused elsewhere; not used below)
-  const files = Array.from(fileList).slice(0, limit);
-  const readers = files.map(
-    f =>
-      new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result));
-        r.onerror = reject;
-        r.readAsDataURL(f);
-      })
-  );
-  return Promise.all(readers);
-}
-
 export default function Products({ create = false }) {
   useEffect(() => { if (create) startNew(); }, [create]);
   const { t } = useAdminI18n();
@@ -59,6 +46,12 @@ export default function Products({ create = false }) {
   const [pageSize] = useState(24);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [secondaryLanguage, setSecondaryLanguage] = useState(null);
+  const [previewSettings, setPreviewSettings] = useState(null);
+  const requestId = useRef(0);
   const [teaserEditing, setTeaserEditing] = useState(null);
   const [shippingPresetZones, setShippingPresetZones] = useState([]);
   const [reordering, setReordering] = useState(false);
@@ -88,10 +81,13 @@ export default function Products({ create = false }) {
     return { ...data, thumbs: normalizedThumbs };
   }
 
-  async function refresh(nextPage = page) {
+  async function refresh(nextPage = page, query = search) {
+    const id = ++requestId.current;
     try {
       setLoadingList(true);
-      const r = await api.get(`/admin/products?page=${nextPage}&pageSize=${pageSize}`);
+      const suffix = query ? `&search=${encodeURIComponent(query)}` : "";
+      const r = await api.get(`/admin/products?page=${nextPage}&pageSize=${pageSize}${suffix}`);
+      if (id !== requestId.current) return;
       const data = r.data;
       if (data && Array.isArray(data.items)) {
         setList(data.items);
@@ -108,14 +104,20 @@ export default function Products({ create = false }) {
       }
     } catch (e) {
       // Most common causes in prod: 401 without proper throw, or proxy serving HTML
+      if (id !== requestId.current) return;
       console.warn("Failed to load admin products:", e?.message || e);
       setList([]);
       setPage(1);
       setTotalPages(1);
       setTotal(0);
     } finally {
-      setLoadingList(false);
+      if (id === requestId.current) setLoadingList(false);
     }
+  }
+  function applySearch(value) {
+    const query = value.trim();
+    setSearch(query);
+    refresh(1, query);
   }
   useEffect(() => {
     refresh(1);
@@ -127,6 +129,8 @@ export default function Products({ create = false }) {
     api.get("/admin/settings")
       .then((r) => {
         const data = r.data || {};
+        setSecondaryLanguage(data.atelier?.secondary ?? "it");
+        setPreviewSettings(data);
         const zones = buildPresetZonesFromSettings(data, t);
         setShippingPresetZones(zones);
       })
@@ -149,6 +153,8 @@ export default function Products({ create = false }) {
       subtitle: "",
       description: "",
       longDescription: "",
+      descriptionTranslations: {},
+      subtitleTranslations: {},
       priceSats: 0,
       artworkStatus: "for_sale",
       images: [],
@@ -303,15 +309,25 @@ export default function Products({ create = false }) {
           {t("+ Aggiungi prodotto", "+ Add product")}
         </button>
         {!reordering ? (
+          <>
           <AsyncButton
             onClick={beginReorder}
             loading={reorderLoading}
-            disabled={loadingList || reorderLoading || total <= 1}
+            disabled={loadingList || reorderLoading || !!search || total <= 1}
             busyText={t("Carico prodotti…", "Loading products…")}
             className="bg-slate-800 hover:bg-slate-700"
           >
             {t("Riordina", "Reorder")}
           </AsyncButton>
+          <button type="button" className="desk-secondary" aria-label={t("Cerca opere", "Search artworks")}
+            aria-expanded={searchOpen} title={t("Cerca opere", "Search artworks")}
+            onClick={() => {
+              if (searchOpen) { setSearchInput(""); if (search) applySearch(""); }
+              setSearchOpen(!searchOpen);
+            }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+          </button>
+          </>
         ) : (
           <>
             <AsyncButton
@@ -338,6 +354,17 @@ export default function Products({ create = false }) {
         </div>
       </div>
 
+      {searchOpen && !reordering && (
+        <form className="mb-4 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); applySearch(searchInput); }}>
+          <input type="search" autoFocus maxLength={200} aria-label={t("Titolo opera", "Artwork title")}
+            placeholder={t("Cerca per titolo…", "Search by title…")}
+            className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+            value={searchInput} onChange={(event) => setSearchInput(event.target.value)} />
+          <button type="submit" className="desk-secondary">{t("Cerca", "Search")}</button>
+          <button type="button" className="desk-secondary" onClick={() => { setSearchInput(""); applySearch(""); }}>{t("Azzera", "Clear")}</button>
+          {search && <span className="text-sm text-white/60">{t("Azzera la ricerca per riordinare.", "Clear search to reorder.")}</span>}
+        </form>
+      )}
       {reordering && (
         <div className="mb-4 text-sm text-white/70">
           {t(
@@ -350,7 +377,7 @@ export default function Products({ create = false }) {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {(!reordering && !loadingList && totalDisplay === 0) && (
           <div className="p-6 rounded-3xl bg-slate-900 ring-1 ring-white/10 text-white/70">
-            {t('Nessun prodotto. Clicca “Aggiungi prodotto”.', 'No products. Click “Add product”.')}
+            {search ? t("Nessuna opera trovata.", "No artworks found.") : t('Nessun prodotto. Clicca “Aggiungi prodotto”.', 'No products. Click “Add product”.')}
           </div>
         )}
         {reordering && !reorderLoading && totalDisplay === 0 && (
@@ -518,10 +545,10 @@ export default function Products({ create = false }) {
                         {t("Modifica", "Edit")}
                       </button>
                       <AsyncButton onClick={async () => {
-                        const { title, subtitle, description, longDescription, images, priceSats,
+                        const { title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, images, thumbs, zoom, priceSats,
                           widthCm, heightCm, depthCm, showDimensions, mainImageIndex } = await fetchProductDetail(p.id);
                         setEditing({ title: title + t(" (copia)", " (copy)"), subtitle, description,
-                          longDescription, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
+                          longDescription, descriptionTranslations, subtitleTranslations, thumbs, zoom, images:images.map((v,i)=>zoom?.[i] ? "zoom:"+zoom[i].id : v), priceSats, widthCm, heightCm, depthCm, mainImageIndex,
                           showDimensions, hidden:true, available:true, artworkStatus:"for_sale",
                           isUnique:true, quantityAvailable:1 });
                       }}>{t("Duplica","Duplicate")}</AsyncButton>
@@ -589,6 +616,8 @@ export default function Products({ create = false }) {
         <Editor
           initial={editing}
           shippingZones={shippingPresetZones}
+          secondaryLanguage={secondaryLanguage}
+          previewSettings={previewSettings}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -609,7 +638,7 @@ export default function Products({ create = false }) {
   );
 }
 
-function Editor({ initial, shippingZones = [], onClose, onSaved }) {
+function Editor({ initial, shippingZones = [], secondaryLanguage, previewSettings, onClose, onSaved }) {
   const maxPhotos = 5;
   const { t } = useAdminI18n();
 
@@ -626,8 +655,10 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
 
   // breve = "description" (preview legacy); lunga = "longDescription"
   const [longDescription, setLongDescription] = useState(
-    initial.longDescription || ""
+    initial.longDescription || initial.description || ""
   );
+  const [translations, setTranslations] = useState(() => ({ ...initial.descriptionTranslations }));
+  const [subtitleTranslations, setSubtitleTranslations] = useState(() => ({ ...initial.subtitleTranslations }));
 
   const [images, setImages] = useState(() => mapInitialImagesForPayload(initial));
   const [thumbs, setThumbs] = useState(() => mapInitialThumbs(initial)); // local previews only
@@ -654,6 +685,9 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
   const [formErrors, setFormErrors] = useState({});
   const [formMessage, setFormMessage] = useState("");
   const [formError, setFormError] = useState("");
+  const [previewOnMobile, setPreviewOnMobile] = useState(false);
+  const shippingDetails = useRef(null);
+  const bilingual = !!secondaryLanguage && secondaryLanguage !== "en";
 
   const isNew = !initial.id;
   useEffect(() => {
@@ -704,49 +738,39 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
     return { hasErrors, errors };
   }
 
+  const [upload, setUpload] = useState("");
+  const [reports,setReports] = useState(() => (initial?.zoom || []).flatMap((info,i) =>
+    info ? [{...info,token:initial.id ? makeKeepToken(i) : "zoom:"+info.id}] : []));
   async function addFiles(e) {
-    if (!e.target.files?.length) return;
-    const remaining = maxPhotos - images.length;
-    if (remaining <= 0) {
-      alert(`Massimo ${maxPhotos} foto.`);
-      return;
-    }
-  // Compress in the browser - low CPU, very simple for grandma
-    const files = Array.from(e.target.files).slice(0, remaining);
-
+    const files = Array.from(e.target.files || []).slice(0,maxPhotos-images.length);
+    e.target.value = "";
+    setFormError("");
     for (const f of files) {
       try {
-        // Full (existing behavior)
-        const full = f.size <= 150 * 1024
-          ? await fileToDataUrl(f)
-          : await compressImageFile(f, {
-              maxSide: 1600,
-              mimeType: 'image/webp',
-              quality: 0.82,
-              targetBytes: 600 * 1024,
-            });
-
-        // NEW: small thumbnail (~400px long side, ~100KB target)
-        const thumb = f.size <= 80 * 1024
-          ? await fileToDataUrl(f)
-          : await compressImageFile(f, {
-              maxSide: 400,
-              mimeType: 'image/webp',
-              quality: 0.8,
-              targetBytes: 100 * 1024,
-            });
-
-        setImages((arr) => [...arr, full]);
-        setThumbs((arr) => [...arr, thumb]);
-      } catch {
-        const dataUrl = await fileToDataUrl(f);
-        setImages((arr) => [...arr, dataUrl]);
-        setThumbs((arr) => [...arr, dataUrl]);
-      }
-      // Yield to keep UI responsive on low-end devices
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise(requestAnimationFrame);
+        if (!f.size || f.size>32*1024*1024) throw new Error("size");
+        setUpload("0%");
+        const {data} = await api.post("/admin/artwork",f,{
+          headers:{"Content-Type":"application/octet-stream"},
+          onUploadProgress:({loaded})=>setUpload(loaded>=f.size
+            ? t("Elaborazione Deep Zoom…","Generating Deep Zoom…")
+            : Math.floor(100*loaded/f.size)+"%")
+        });
+        setImages(v=>[...v,data.token]);
+        setThumbs(v=>[...v,data.thumbnail]);
+        setReports(v=>[...v,{...data,thumbnail:undefined,input:f.size}]);
+      } catch(err) {
+        setFormError(err.response?.status===429 ? t("Server occupato, riprova.","Server busy, retry.")
+          : err.response?.status===507 ? t("Spazio insufficiente.","Insufficient space.")
+          : t("Foto non caricata. Verifica formato e limiti.","Upload failed. Check format and limits."));
+        break;
+      } finally { setUpload(""); }
     }
+  }
+
+  function movePhoto(i,j) {
+    const swap = list => { const next=list.slice(); [next[i],next[j]]=[next[j],next[i]]; return next; };
+    setImages(swap); setThumbs(swap);
+    setMainImageIndex(k=>k===i?j:k===j?i:k);
   }
 
   function removeImage(i) {
@@ -788,11 +812,14 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
     });
   };
   async function save() {
+    if (upload) return;
     setFormMessage("");
     setFormError("");
-    const { hasErrors } = validate();
+    const { hasErrors, errors } = validate();
     const imagePayload = sanitizeImagePayload(images);
     if (hasErrors || imagePayload.length === 0) {
+      setPreviewOnMobile(false);
+      if (Object.keys(errors.override).length && shippingDetails.current) shippingDetails.current.open = true;
       if (!imagePayload.length) {
         setFormErrors((prev) => ({ ...prev, images: t("Aggiungi almeno una foto.", "Add at least one photo.") }));
       }
@@ -804,6 +831,8 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
       title: title.trim(),
       subtitle: subtitle.trim(),
       longDescription: longDescription,
+      descriptionTranslations: translations,
+      subtitleTranslations,
       priceSats: Math.floor(Number(priceSats || 0)),
       artworkStatus,
       isUnique: !!isUnique,
@@ -839,27 +868,21 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
+    <div className="artwork-editor-overlay" role="dialog" aria-modal="true" aria-labelledby="artwork-editor-heading">
       {/* backdrop */}
-      <div className="fixed inset-0 bg-black/60 z-0" onClick={onClose} />
+      <div className="artwork-editor-backdrop" onClick={onClose} />
       {/* container */}
-      <div className="relative z-10 flex min-h-full items-start justify-center p-4 sm:p-6">
+      <div className="artwork-editor-container">
         {/* card */}
-        <div className="relative w-full max-w-3xl mx-auto rounded-3xl bg-slate-900 ring-1 ring-white/10 p-6 max-h-[90vh] overflow-y-auto">
-          <button
-            type="button"
-            className="absolute top-4 right-4 p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10 focus:outline-hidden focus:ring-2 focus:ring-indigo-400"
-            onClick={onClose}
-            aria-label={t("Chiudi modale", "Close modal")}
-          >
-            <span aria-hidden="true">{"\u00D7"}</span>
-          </button>
-          <div className="text-lg font-semibold mb-1">
-            {isNew ? t("Aggiungi prodotto", "Add product") : t("Modifica prodotto", "Edit product")}
-          </div>
-          <p className="text-white/80 mb-4">
-            {t("Compila i campi. Foto: massimo 5.", "Fill in the fields. Photos: up to 5.")}
-          </p>
+        <div className="artwork-editor-dialog">
+          <header className="artwork-editor-header">
+            <div className="artwork-editor-heading">
+              <span className="artwork-editor-kicker">{t("Catalogo / Atelier", "Catalogue / Atelier")}</span>
+              <h2 id="artwork-editor-heading">{isNew ? t("Aggiungi prodotto", "Add product") : t("Modifica prodotto", "Edit product")}</h2>
+            </div>
+            <button type="button" className="artwork-editor-close" onClick={onClose} aria-label={t("Chiudi modale", "Close modal")}>×</button>
+          </header>
+          <div className="artwork-editor-scroll">
           {formError ? (
             <div className="mb-3 rounded-2xl bg-rose-950/40 ring-1 ring-rose-400/40 text-sm text-rose-100 p-3">
               {formError}
@@ -871,10 +894,16 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <button type="button" className="artwork-draft-mobile-toggle desk-secondary" aria-pressed={previewOnMobile}
+            onClick={() => setPreviewOnMobile(!previewOnMobile)}>{previewOnMobile ? t("Torna ai campi", "Back to editing") : t("Mostra anteprima", "Show preview")}</button>
+          <div className={"artwork-editor-workspace" + (previewOnMobile ? " showing-preview" : "")}>
+          <div className="artwork-editor-fields">
+            <section className="artwork-editor-section artwork-editor-copy">
+              <h3>{t("Opera e testi", "Artwork and text")}</h3>
+              <div className="artwork-editor-section-grid">
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
-              <input
+              <label htmlFor="artwork-title" className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
+              <input id="artwork-title"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
                 value={title}
                 onChange={(e) => {
@@ -888,9 +917,200 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
               ) : null}
             </div>
 
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
+            <div className="md:col-span-2">
+              <label className="block text-sm text-white/70 mb-1">
+                {bilingual ? t("Sottotitolo — English (EN)", "Subtitle — English (EN)") : t("Sottotitolo", "Subtitle")}
+              </label>
               <input
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={bilingual ? t("Sottotitolo inglese", "English subtitle") : t("Sottotitolo", "Subtitle")}
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                placeholder={t("Breve frase di anteprima", "Short preview sentence")}
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-sm text-white/70 mb-1">
+                {bilingual ? t("Descrizione lunga — English (EN)", "Long description — English (EN)") : t("Descrizione lunga", "Long description")}
+              </label>
+              <textarea
+                rows={5}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={bilingual ? t("Descrizione inglese", "English description") : t("Descrizione lunga", "Long description")}
+                value={longDescription}
+                onChange={(e) => setLongDescription(e.target.value)}
+                placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
+              />
+            </div>
+
+            {bilingual && (
+              <div className="md:col-span-2">
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-subtitle">
+                  {t("Sottotitolo", "Subtitle")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <input id="artwork-secondary-subtitle" maxLength={64000} className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={subtitleTranslations[secondaryLanguage] || ""}
+                  onChange={event => setSubtitleTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))} />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrato il sottotitolo inglese.", "Leave blank to display the English subtitle.")}</p>
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-description">
+                  {t("Descrizione lunga", "Long description")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <textarea id="artwork-secondary-description" rows={5} maxLength={64000}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={translations[secondaryLanguage] || ""}
+                  onChange={event => setTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))}
+                />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrata la descrizione inglese.", "Leave blank to display the English description.")}</p>
+              </div>
+            )}
+
+              </div>
+            </section>
+            <section className="artwork-editor-section ">
+              <h3>{t("Immagini", "Images")}</h3>
+              <div className="artwork-editor-section-grid">
+            {/* Foto */}
+            <div className="md:col-span-2">
+              <div className="artwork-editor-photo-header">
+                <div>
+                  <div className="text-sm text-white/70">
+                    {t("Foto", "Photos")} ({images.length}/{maxPhotos})
+                  </div>
+                  <div className="text-xs text-white/60">
+                    {t("Seleziona l'immagine principale tra le miniature.", "Select the main image from the thumbnails.")}
+                  </div>
+                </div>
+                <label className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 cursor-pointer">
+                  {t("+ Aggiungi foto", "+ Add photos")}
+                  <input
+                    type="file"
+                    disabled={!!upload || images.length>=maxPhotos}
+                    accept="image/jpeg,image/png,image/webp,image/tiff"
+                    multiple
+                    className="hidden"
+                    onChange={addFiles}
+                  />
+                </label>
+              </div>
+              <div role="status" className="text-xs my-2">
+                {upload || "JPEG · PNG · WebP · TIFF · 32 MiB · 80 MP"}
+                {reports.filter(x=>images.includes(x.token)).map(x=><p key={x.token}>
+                  {x.width} × {x.height} · {x.input ? (x.input/1048576).toFixed(2)+" → " : ""}{(x.bytes/1048576).toFixed(2)} MiB · {x.tileCount} {t("tasselli","tiles")}
+                </p>)}
+              </div>
+              {formErrors.images ? (
+                <div className="text-xs text-amber-300 mb-2">{formErrors.images}</div>
+              ) : null}
+
+              {images.length === 0 ? (
+                <div className="h-40 grid place-items-center rounded-2xl bg-slate-950 ring-1 ring-white/10 text-white/40">
+                  {t("Nessuna foto", "No photos yet")}
+                </div>
+              ) : (
+                <div className="artwork-editor-photo-grid">
+                  {images.map((src, i) => (
+                    <div
+                      key={i}
+                      className={`relative rounded-2xl overflow-hidden ring-2 ${
+                        i === mainImageIndex ? "ring-indigo-400" : "ring-white/10"
+                      }`}
+                    >
+                      <img src={thumbs[i] || src} className="artwork-editor-thumbnail" alt={t("Foto opera", "Artwork photo") + " " + (i + 1)} />
+                      <div className="artwork-editor-photo-actions" style={{flexWrap:"wrap"}}>
+                        {i>0 && <button type="button" aria-label={t("Sposta prima","Move earlier")} onClick={()=>movePhoto(i,i-1)}>←</button>}
+                        {i+1<images.length && <button type="button" aria-label={t("Sposta dopo","Move later")} onClick={()=>movePhoto(i,i+1)}>→</button>}
+                        <button
+                          className={`px-2 py-1 rounded-lg text-xs ${
+                            i === mainImageIndex
+                              ? "bg-indigo-500"
+                              : "bg-slate-900 ring-1 ring-white/20"
+                          }`}
+                          onClick={() => setMainImageIndex(i)}
+                          title={t("Imposta come principale", "Set as main image")}
+                        >
+                          {i === mainImageIndex ? t("Principale", "Main") : t("Imposta principale", "Set main")}
+                        </button>
+                        <button
+                          className="px-2 py-1 rounded-lg text-xs bg-slate-900 ring-1 ring-white/20"
+                          onClick={() => removeImage(i)}
+                        >
+                          {t("Elimina", "Delete")}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+              </div>
+            </section>
+            <section className="artwork-editor-section artwork-editor-measurements">
+              <h3>{t("Dimensioni", "Dimensions")}</h3>
+              <div className="artwork-editor-section-grid">
+            {/* Dimensioni */}
+            <div className="md:col-span-2">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={showDimensions}
+                  onChange={(e) => setShowDimensions(e.target.checked)}
+                />
+                <span>{t("Mostra le dimensioni nella pagina prodotto", "Show dimensions on product page")}</span>
+              </label>
+              <div className="text-xs text-white/60 mt-1">
+                {t(
+                  "Disattiva se le misure non servono o vuoi nasconderle.",
+                  "Disable if measurements are irrelevant or you want to hide them."
+                )}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="artwork-width" className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
+              <input id="artwork-width"
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={widthCm}
+                onChange={(e) => setWidthCm(e.target.value)}
+                placeholder={t("Es. 40", "e.g. 40")}
+              />
+            </div>
+            <div>
+              <label htmlFor="artwork-height" className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
+              <input id="artwork-height"
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={heightCm}
+                onChange={(e) => setHeightCm(e.target.value)}
+                placeholder={t("Es. 30", "e.g. 30")}
+              />
+            </div>
+            <div>
+              <label htmlFor="artwork-depth" className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
+              <input id="artwork-depth"
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={depthCm}
+                onChange={(e) => setDepthCm(e.target.value)}
+                placeholder={t("Es. 2", "e.g. 2")}
+              />
+            </div>
+
+              </div>
+            </section>
+            <section className="artwork-editor-section ">
+              <h3>{t("Vendita e visibilità", "Sale and visibility")}</h3>
+              <div className="artwork-editor-section-grid">
+            <div>
+              <label htmlFor="artwork-price" className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
+              <input id="artwork-price"
                 type="number"
                 min={0}
                 step={1}
@@ -928,10 +1148,10 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
                 </div>
               </label>
               <div>
-                <label className="block text-sm text-white/70 mb-1">
+                <label htmlFor="artwork-quantity" className="block text-sm text-white/70 mb-1">
                   {t("Quantità disponibile", "Available quantity")}
                 </label>
-                <input
+                <input id="artwork-quantity"
                   type="number"
                   min={0}
                   className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10 disabled:opacity-60"
@@ -946,152 +1166,55 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
               </div>
             </div>
 
+            {/* Stato dell'opera */}
             <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
-                {t("Sottotitolo (anteprima in homepage)", "Subtitle (shown on home preview)")}
+              <label htmlFor="artwork-status" className="block text-sm text-white/70 mb-1">
+                {t("Stato dell'opera", "Artwork status")}
               </label>
-              <input
+              <select id="artwork-status"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder={t("Breve frase di anteprima", "Short preview sentence")}
-              />
+                value={artworkStatus}
+                onChange={(e) => setArtworkStatus(e.target.value)}
+              >
+                <option value="for_sale">FOR SALE</option>
+                <option value="sold">SOLD</option>
+                <option value="gifted">GIFTED</option>
+                <option value="personal_collection">PERSONAL COLLECTION</option>
+                <option value="unclassified">UNCLASSIFIED</option>
+              </select>
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
-                {t("Descrizione lunga (pagina prodotto)", "Long description (product page)")}
-              </label>
-              <textarea
-                rows={5}
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={longDescription}
-                onChange={(e) => setLongDescription(e.target.value)}
-                placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
-              />
-            </div>
-
-            {/* Foto */}
-            <div className="md:col-span-2">
-              <div className="flex items-end justify-between mb-2">
-                <div>
-                  <div className="text-sm text-white/70">
-                    {t("Foto", "Photos")} ({images.length}/{maxPhotos})
-                  </div>
-                  <div className="text-xs text-white/60">
-                    {t("Seleziona l'immagine principale tra le miniature.", "Select the main image from the thumbnails.")}
-                  </div>
-                </div>
-                <label className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 cursor-pointer">
-                  {t("+ Aggiungi foto", "+ Add photos")}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={addFiles}
-                  />
-                </label>
-              </div>
-              {formErrors.images ? (
-                <div className="text-xs text-amber-300 mb-2">{formErrors.images}</div>
-              ) : null}
-
-              {images.length === 0 ? (
-                <div className="h-40 grid place-items-center rounded-2xl bg-slate-950 ring-1 ring-white/10 text-white/40">
-                  {t("Nessuna foto", "No photos yet")}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {images.map((src, i) => (
-                    <div
-                      key={i}
-                      className={`relative rounded-2xl overflow-hidden ring-2 ${
-                        i === mainImageIndex ? "ring-indigo-400" : "ring-white/10"
-                      }`}
-                    >
-                      <img src={thumbs[i] || src} className="w-full h-40 object-cover" />
-                      <div className="absolute inset-x-0 bottom-0 p-2 flex gap-2 justify-between bg-gradient-to-t from-black/60 to-transparent">
-                        <button
-                          className={`px-2 py-1 rounded-lg text-xs ${
-                            i === mainImageIndex
-                              ? "bg-indigo-500"
-                              : "bg-slate-900 ring-1 ring-white/20"
-                          }`}
-                          onClick={() => setMainImageIndex(i)}
-                          title={t("Imposta come principale", "Set as main image")}
-                        >
-                          {i === mainImageIndex ? t("Principale", "Main") : t("Imposta principale", "Set main")}
-                        </button>
-                        <button
-                          className="px-2 py-1 rounded-lg text-xs bg-slate-900 ring-1 ring-white/20"
-                          onClick={() => removeImage(i)}
-                        >
-                          {t("Elimina", "Delete")}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Dimensioni */}
+            {/* Disponibilità */}
             <div className="md:col-span-2">
               <label className="inline-flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={showDimensions}
-                  onChange={(e) => setShowDimensions(e.target.checked)}
+                  checked={available}
+                  onChange={(e) => setAvailable(e.target.checked)}
                 />
-                <span>{t("Mostra le dimensioni nella pagina prodotto", "Show dimensions on product page")}</span>
+                <span>{t("Disponibile", "Available")}</span>
               </label>
-              <div className="text-xs text-white/60 mt-1">
-                {t(
-                  "Disattiva se le misure non servono o vuoi nasconderle.",
-                  "Disable if measurements are irrelevant or you want to hide them."
-                )}
+            </div>
+            <div className="md:col-span-2">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={hidden}
+                  onChange={(e) => setHidden(e.target.checked)}
+                />
+                <span>{t("Nascondi dal sito (non visibile al pubblico)", "Hide from site (not visible publicly)")}</span>
+              </label>
+            </div>
               </div>
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={widthCm}
-                onChange={(e) => setWidthCm(e.target.value)}
-                placeholder={t("Es. 40", "e.g. 40")}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={heightCm}
-                onChange={(e) => setHeightCm(e.target.value)}
-                placeholder={t("Es. 30", "e.g. 30")}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={depthCm}
-                onChange={(e) => setDepthCm(e.target.value)}
-                placeholder={t("Es. 2", "e.g. 2")}
-              />
-            </div>
-
+            </section>
             {/* Spedizione sats */}
-            <div className="md:col-span-2 space-y-3 rounded-2xl bg-slate-900 ring-1 ring-white/10 p-3">
+            <details ref={shippingDetails} className="artwork-editor-shipping">
+              <summary>
+                <span>{t("Spedizione", "Shipping")}</span>
+                <span className="artwork-shipping-count">{Object.keys(zoneOverrides || {}).length > 0
+                  ? t("Tariffe personalizzate", "Custom rates") : t("Tariffe predefinite", "Default rates")}</span>
+              </summary>
+              <div className="artwork-shipping-body space-y-3">
               <div className="text-sm text-white/70">
                 {t(
                   "I prezzi di spedizione arrivano dalle impostazioni (domestico/continenti/override). Lascia vuoto per usare il preset oppure inserisci un valore per sovrascrivere questo prodotto.",
@@ -1121,8 +1244,8 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
                       </div>
                       <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
                         <div>
-                          <label className="block text-xs text-white/60 mb-1">{t("Override (sats)", "Override (sats)")}</label>
-                          <input
+                          <label htmlFor={`artwork-shipping-${zoneId}`} className="block text-xs text-white/60 mb-1">{t("Override (sats)", "Override (sats)")}</label>
+                          <input id={`artwork-shipping-${zoneId}`}
                             type="number"
                             min={0}
                             step="1"
@@ -1157,49 +1280,17 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
                   })}
                 </div>
               )}
-            </div>
+              </div>
+            </details>
 
-            {/* Stato dell'opera */}
-            <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
-                {t("Stato dell'opera", "Artwork status")}
-              </label>
-              <select
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={artworkStatus}
-                onChange={(e) => setArtworkStatus(e.target.value)}
-              >
-                <option value="for_sale">FOR SALE</option>
-                <option value="sold">SOLD</option>
-                <option value="gifted">GIFTED</option>
-                <option value="personal_collection">PERSONAL COLLECTION</option>
-                <option value="unclassified">UNCLASSIFIED</option>
-              </select>
-            </div>
 
-            {/* Disponibilità */}
-            <div className="md:col-span-2">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={available}
-                  onChange={(e) => setAvailable(e.target.checked)}
-                />
-                <span>{t("Disponibile", "Available")}</span>
-              </label>
-            </div>
-            <div className="md:col-span-2">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={hidden}
-                  onChange={(e) => setHidden(e.target.checked)}
-                />
-                <span>{t("Nascondi dal sito (non visibile al pubblico)", "Hide from site (not visible publicly)")}</span>
-              </label>
-            </div>
           </div>
-          <div className="mt-5 flex flex-wrap justify-end gap-3">
+          <ArtworkDraftPreview product={{ title, subtitle, longDescription, descriptionTranslations: translations,
+            subtitleTranslations, priceSats, artworkStatus, available, hidden, widthCm, heightCm, depthCm, showDimensions }}
+            image={thumbs[mainImageIndex] || ""} secondaryLanguage={secondaryLanguage} settings={previewSettings} />
+          </div>
+          </div>
+          <footer className="artwork-editor-footer">
             <button
               className="px-4 py-3 rounded-2xl bg-slate-800 ring-1 ring-white/10"
               onClick={onClose}
@@ -1207,12 +1298,13 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
               {t("Annulla", "Cancel")}
             </button>
             <AsyncButton
-              onClick={save}
+              className="artwork-editor-save"
+              disabled={!!upload} onClick={save}
               busyText={isNew ? t("Aggiungo...", "Adding...") : t("Salvo...", "Saving...")}
             >
               {isNew ? t("Aggiungi", "Add") : t("Salva", "Save")}
             </AsyncButton>
-          </div>
+          </footer>
         </div>
       </div>
     </div>
@@ -1610,13 +1702,4 @@ function toNumOrNull(v) {
   if (v === "" || v === null || v === undefined) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
-}
-
-async function fileToDataUrl(file) {
-  const r = new FileReader();
-  return new Promise((resolve, reject) => {
-    r.onload = () => resolve(String(r.result));
-    r.onerror = reject;
-    r.readAsDataURL(file);
-  });
 }

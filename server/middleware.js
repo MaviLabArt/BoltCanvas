@@ -49,7 +49,10 @@ export function sessions(secret) {
 }
 
 export function logger() {
-  return morgan("dev");
+  // Do not log customer identifiers, payment references, query strings or DM data.
+  return morgan((token, req, res) =>
+    [token.method(req,res),req.route?.path || "request",token.status(req,res),
+      token["response-time"](req,res)+"ms"].join(" "));
 }
 
 export function requireAdmin(req, res, next) {

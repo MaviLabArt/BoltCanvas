@@ -479,7 +479,7 @@ export default function Checkout() {
 
           <div className="mt-2 text-xs bc-checkout-muted">
             {tx("Email is required. Telegram and Nostr are optional.", "L’email è obbligatoria. Telegram e Nostr sono facoltativi.")}
-            {tx("Email and Nostr contacts automatically receive updates for every status change.", "Email e Nostr ricevono automaticamente gli aggiornamenti sullo stato dell’ordine.")}
+            {tx("Private updates go to your signed-in Nostr account. Guest npubs receive only the status.", "Gli aggiornamenti privati arrivano al tuo account Nostr autenticato. Da ospite la npub riceve solo lo stato.")}
           </div>
         </div>
 

@@ -6,7 +6,7 @@ import { createHash } from "crypto";
 import { nip19 } from "nostr-tools";
 import { Relay, useWebSocketImplementation } from "nostr-tools/relay";
 import { finalizeEvent, verifyEvent, getEventHash } from "nostr-tools/pure";
-import { encrypt } from "nostr-tools/nip04";
+
 import { bytesToHex } from "nostr-tools/utils";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { SimplePool } from "nostr-tools/pool";
@@ -43,7 +43,7 @@ function uniq(a) {
   return Array.from(new Set(a.filter(Boolean).map((s) => s.trim()).filter(Boolean)));
 }
 
-let _loggedRelays = false;
+
 
 // ------------------------------
 // Coordinate helpers (kind:pubkey:d-tag)
@@ -149,7 +149,7 @@ function decodeSecret(name, raw) {
         return dec.data; // Uint8Array(32)
       }
     } catch (err) {
-      console.warn("[nostr] failed to decode nsec", { env: name, error: err?.message || err });
+      console.warn("[nostr] failed to decode nsec", { env: name });
     }
   }
 
@@ -158,7 +158,7 @@ function decodeSecret(name, raw) {
       const buf = Buffer.from(val, "hex");
       if (buf.length === 32) return new Uint8Array(buf);
     } catch (err) {
-      console.warn("[nostr] failed to parse hex secret", { env: name, error: err?.message || err });
+      console.warn("[nostr] failed to parse hex secret", { env: name });
     }
   }
   return null;
@@ -186,7 +186,7 @@ function loadServerKeysFromEnv() {
       console.info("[nostr] server Nostr key configured", { sourceEnv: name, pubkey: pubkeyHex });
       return _keysCache;
     } catch (err) {
-      console.warn("[nostr] failed to derive pubkey", { env: name, error: err?.message || err });
+      console.warn("[nostr] failed to derive pubkey", { env: name });
     }
   }
 
@@ -295,12 +295,8 @@ export function relaysFrom(settings = {}) {
     ? settings.nostrRelays.map((s) => String(s || "").trim())
     : [];
 
-  const defaults = ["wss://relay.damus.io", "wss://nos.lol"];
+  const defaults = ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://nos.lol"];
   const list = uniq([...fromSettings, ...fromEnv, ...defaults]);
-  if (!_loggedRelays) {
-    _loggedRelays = true;
-    console.info("[nostr] relay configuration", { envCsv: process.env.NOSTR_RELAYS_CSV, settingsRelays: fromSettings, effective: list });
-  }
   return list.length ? list : defaults;
 }
 
@@ -333,7 +329,7 @@ async function resolveNip05(nip05) {
   const timer = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const rsp = await globalFetch(url, { headers: { accept: "application/json" }, signal: controller.signal });
+    const rsp = await globalFetch(url, { redirect: "error", headers: { accept: "application/json" }, signal: controller.signal });
     if (!rsp.ok) return "";
     const j = await rsp.json();
     const hex = j?.names?.[name];
@@ -355,7 +351,6 @@ export async function resolveToPubkey(identifier, { allowNip05 = true } = {}) {
   // 64-hex
   if (isHex64(id)) {
     const hex = id.toLowerCase();
-    console.info("[nostr] resolveToPubkey: detected hex", { pubkey: hex });
     return hex;
   }
 
@@ -370,7 +365,7 @@ export async function resolveToPubkey(identifier, { allowNip05 = true } = {}) {
         if (data && data.pubkey) return String(data.pubkey).toLowerCase();
       }
     } catch (err) {
-      console.warn("[nostr] resolveToPubkey: npub/nprofile decode failed", { identifier: id, error: err?.message || err });
+      console.warn("[nostr] resolveToPubkey: npub/nprofile decode failed");
     }
   }
 
@@ -380,7 +375,7 @@ export async function resolveToPubkey(identifier, { allowNip05 = true } = {}) {
     if (hex) return hex;
   }
 
-  console.warn("[nostr] resolveToPubkey: unsupported identifier", { identifier: id });
+  console.warn("[nostr] resolveToPubkey: unsupported identifier");
   return "";
 }
 
@@ -499,69 +494,6 @@ export function verifyLoginEvent(evt, expectedChallenge, {
 }
 
 // ------------------------------
-// DM sender (kind 4) with robust relay handling
-// + smarter idempotency to avoid duplicate DMs
-// ------------------------------
-
-// In-memory idempotency cache with TTL
-// Keyed by a *semantic* key when we can extract it from the message,
-// otherwise falls back to (toPubkey + hash(message)).
-const _dmDedup = new Map(); // key -> timestamp (ms)
-const DM_DEDUP_TTL_MS = Number(process.env.DM_DEDUP_TTL_MS || 5 * 60 * 1000);
-console.info("[nostr] DM dedup TTL (ms)", { env: process.env.DM_DEDUP_TTL_MS, effective: DM_DEDUP_TTL_MS });
-
-function _pruneDedup() {
-  const now = Date.now();
-  for (const [k, ts] of _dmDedup) {
-    if (now - ts > DM_DEDUP_TTL_MS) _dmDedup.delete(k);
-  }
-}
-
-function _hash(s) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) {
-    h = (h << 5) - h + s.charCodeAt(i);
-    h |= 0;
-  }
-  return String(h >>> 0);
-}
-
-// Try to build a stable, order-aware dedup key from the message the app sends, e.g.:
-//
-// Thank you for your order ABC123.
-// Status: PAID
-// ...
-//
-// If we can extract {orderId, status}, dedup on "to:<hex>|order:<id>|status:<status>".
-// Otherwise fall back to "to:<hex>|msg:<hash(message)>".
-function _buildDedupKey(toPubkeyHex, message) {
-  try {
-    const mOrder = /Thank you for your order\s+([A-Za-z0-9._-]+)/i.exec(message || "");
-    const mStatus = /Status:\s*([A-Z]+)/i.exec(message || "");
-    const orderId = (mOrder && mOrder[1]) ? mOrder[1] : "";
-    const status = (mStatus && mStatus[1]) ? mStatus[1].toUpperCase() : "";
-    if (orderId && status) {
-      return `to:${toPubkeyHex}|order:${orderId}|status:${status}`;
-    }
-  } catch {
-    // ignore and fall back
-  }
-  return `to:${toPubkeyHex}|msg:${_hash(String(message || ""))}`;
-}
-
-function _shouldSendAndMark(toPubkeyHex, message) {
-  _pruneDedup();
-  const key = _buildDedupKey(toPubkeyHex, message);
-  if (_dmDedup.has(key)) {
-    const age = Date.now() - (_dmDedup.get(key) || 0);
-    console.info("[nostr] DM dedup HIT", { key, ageMs: age, ttlMs: DM_DEDUP_TTL_MS });
-    return { should: false, key };
-  }
-  console.info("[nostr] DM dedup MISS", { key, ttlMs: DM_DEDUP_TTL_MS });
-  _dmDedup.set(key, Date.now());
-  return { should: true, key };
-}
-
 const PUBLISH_TIMEOUT_MS = Math.max(15000, Number(process.env.NOSTR_PUBLISH_TIMEOUT_MS || 15000));
 const publishPool = new SimplePool({ enablePing: true, enableReconnect: true });
 
@@ -580,16 +512,7 @@ function attachRelayLogging(relay, label) {
   relay._lsLogAttached = true;
 }
 
-function logEventDebug(label, event) {
-  try {
-    const content = (() => {
-      try { return JSON.parse(event?.content || ""); } catch { return event?.content; }
-    })();
-    console.info("[nostr] publish payload", { label, event, content });
-  } catch {
-    // ignore logging failures
-  }
-}
+
 
 async function publishAndWait(relay, event, timeoutMs = PUBLISH_TIMEOUT_MS) {
   let timer;
@@ -654,75 +577,6 @@ async function publishWithPool(relays, event, { stopOnFirstOk = false, label = "
   }
 
   return { results, lastError };
-}
-
-export async function sendDM({ toPubkeyHex, message, relays }) {
-  const keys = getShopKeys();
-  if (!keys) {
-    console.warn("[nostr] sendDM: no server keys configured");
-    throw new Error("Server Nostr keys not configured");
-  }
-
-  const to = String(toPubkeyHex || "").toLowerCase();
-  if (!isHex64(to)) {
-    console.warn("[nostr] sendDM: invalid recipient pubkey", { toPubkeyHex });
-    throw new Error("Invalid recipient pubkey");
-  }
-
-  const relayList = uniq(Array.isArray(relays) ? relays : []).filter((u) => u.startsWith("ws"));
-  if (!relayList.length) relayList.push("wss://relay.damus.io", "wss://nos.lol");
-  console.info("[nostr] sendDM: start", {
-    to,
-    relays: relayList,
-    messagePreview: String(message || "").slice(0, 120)
-  });
-
-  // Idempotency: if we very recently sent the same *semantic* message
-  // (same recipient, *and* same order+status when extractable),
-  // do nothing and report deduped=true to caller.
-  const { should, key } = _shouldSendAndMark(to, String(message || ""));
-  if (!should) {
-    console.info("[nostr] sendDM: dedup prevented send", { key });
-    return { ok: true, relay: null, deduped: true, key };
-  }
-
-  // Build & sign event
-  let content;
-  try {
-    content = await encrypt(keys.seckeyBytes, to, String(message || ""));
-    console.info("[nostr] sendDM: nip04 encrypt ok", { contentPreview: String(content).slice(0, 40) });
-  } catch (err) {
-    console.error("[nostr] sendDM: nip04 encrypt failed", { error: err?.message || err });
-    throw err;
-  }
-  const unsigned = {
-    kind: 4,
-    created_at: Math.floor(Date.now() / 1000),
-    pubkey: keys.pubkeyHex,
-    tags: [["p", to]],
-    content,
-  };
-  const event = finalizeEvent(unsigned, keys.seckeyBytes);
-  const valid = verifyEvent(event);
-  console.info("[nostr] sendDM: event finalized", {
-    id: event.id,
-    valid,
-    created_at: event.created_at,
-    tags: event.tags
-  });
-  if (!valid) throw new Error("DM event verification failed");
-  logEventDebug("dm", event);
-
-  // Try relays sequentially (pool keeps connections alive)
-  const { results, lastError } = await publishWithPool(relayList, event, { stopOnFirstOk: true, label: "dm" });
-  const okRelay = results.find((r) => r.ok);
-  if (okRelay) {
-    return { ok: true, relay: okRelay.relay, deduped: false, key, results };
-  }
-
-  const msg = lastError?.message || "All relays failed";
-  console.error("[nostr] sendDM: failed on all relays", { msg, results });
-  throw new Error(msg);
 }
 
 function normalizeRelayList(relays) {
@@ -847,7 +701,7 @@ export async function publishProductTeaser({
   if (!valid) {
     throw new Error("Teaser event verification failed");
   }
-  logEventDebug("teaser", event);
+
 
   const { results: relayResults, lastError } = await publishWithPool(relayList, event, { label: "teaser" });
 

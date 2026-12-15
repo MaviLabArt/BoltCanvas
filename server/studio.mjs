@@ -3,7 +3,7 @@ import { studioTestimonials } from "../client/src/nostr/studioTestimonials.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -18,7 +18,7 @@ const work = realpathSync(join(import.meta.dirname, ".."));
 const client = join(work, "client");
 const host = "127.0.0.1";
 const origin = "http://127.0.0.1:8080";
-const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio");
+const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Unified-20261214");
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
@@ -30,6 +30,9 @@ Object.assign(process.env, {
   LNURL_LIGHTNING_ADDRESS: "studio@example.invalid"
 });
 
+const {studioRelay}=await import("./studio-relay.mjs");
+try { await studioRelay(); } catch { throw Error("Studio relay self-test failed"); }
+console.log("Studio · NIP-17 + NIP-04 · loopback · decifratura OK");
 // Reserve the only listening socket before opening SQLite.
 let handler;
 const http = createServer((req, res) => {
@@ -53,10 +56,9 @@ if (existing) {
   const copy = new Database(backup, { readonly: true });
   assert.equal(copy.pragma("integrity_check", { simple: true }), "ok");
   copy.close();
-  renameSync(backup, join(dir, "previous.sqlite"));
 }
 
-const { Products, Settings } = await import("./db.js");
+const { Products, Settings, Zoom } = await import("./db.js");
 if (!existing) {
   const { default: sharp } = await import("sharp");
   const samples = [
@@ -72,7 +74,8 @@ if (!existing) {
   const ids = [];
   for (const [number, width, height, status, ink, light] of samples) {
     const x = 20 + Number(number) * 7;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 16}" height="${height * 16}"
+    const scale = number === "03" ? 60 : 16;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}"
       viewBox="0 0 100 100" preserveAspectRatio="none">
       <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="${ink}"/>
       <stop offset=".68" stop-color="${light}"/></linearGradient></defs>
@@ -83,12 +86,13 @@ if (!existing) {
       <path d="M0 82 L100 74 V100 H0Z" fill="#16292c" opacity=".7"/>
       </svg>`;
     const image = await sharp(Buffer.from(svg)).webp({ quality: 90 }).toBuffer();
-    const product = Products.create({
+    const token = number === "03" ? await Zoom.stageSample(image) : "data:image/webp;base64," + image.toString("base64");
+    const product = Zoom.settle(() => Products.create({
       title: "Demo " + number, description: "Immagine di prova · Sample image",
       widthCm: width, heightCm: height, priceSats: Number(number) * 10000,
-      images: ["data:image/webp;base64," + image.toString("base64")],
+      images: [token],
       artworkStatus: status === "hidden" ? "for_sale" : status
-    });
+    }));
     if (status === "hidden") Products.update(product.id, { hidden: true });
     ids.push(product.id);
   }
@@ -104,9 +108,21 @@ if (!existing) {
 // Test mode suppresses the application's listener and background payment jobs.
 // Expose only selected routes, retaining Express authentication and session checks.
 const { app } = await import("./index.js");
+const {requireAdmin} = await import("./middleware.js");
+let relayCheck;
+app.locals.studioRelay = true;
+app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
+  if(relayCheck) return res.sendStatus(429);
+  try {
+    relayCheck=studioRelay();
+    await relayCheck;
+    res.set("Cache-Control","no-store").json({verified:true});
+  } catch { res.sendStatus(503); }
+  finally { relayCheck=null; }
+});
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:login|logout|products(?:\/reorder)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);

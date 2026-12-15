@@ -166,4 +166,37 @@ describe("db: products", () => {
   });
 
 
+  it("searches the entire admin catalogue by literal title, including hidden works", async () => {
+    const { Products } = await freshDb();
+    const first = Products.create({ title: "L'Été", priceSats: 100, images: [] });
+    const second = Products.create({ title: "L'ETE au jardin", priceSats: 100, images: [] });
+    Products.update(second.id, { hidden: true, artworkStatus: "sold" });
+    Products.create({ title: "Other", priceSats: 100, images: [] });
+    expect(Products.count({ search: "ete" })).toBe(2);
+    const results = [0,1].flatMap(offset => Products.pageForAdmin({ search: "ETE", offset, limit: 1 }));
+    expect(results.map(p => p.id).sort()).toEqual([first.id, second.id].sort());
+    expect(Products.count({ search: "%" })).toBe(0);
+    expect(Products.count()).toBe(3);
+  });
+
+  it("preserves original artwork title and English copy while storing optional translations", async () => {
+    const { Products } = await freshDb();
+    const work = Products.create({ title: "Titolo originale", subtitle: "Oil", longDescription: "English text",
+      subtitleTranslations: { it: "Olio", fr: "Huile" },
+      descriptionTranslations: { it: "Testo italiano" }, priceSats: 100, images: [] });
+    expect(work.title).toBe("Titolo originale");
+    expect(work.subtitle).toBe("Oil");
+    expect(work.longDescription).toBe("English text");
+    expect(work.descriptionTranslations).toEqual({ it: "Testo italiano" });
+    const before = Products.allPublic().find(p => p.id === work.id);
+    expect(before.subtitleTranslations.it).toBe("Olio");
+    Products.update(work.id, { subtitleTranslations: { it: "Olio su carta", fr: "Huile" } });
+    const after = Products.allPublic().find(p => p.id === work.id);
+    expect(after.cacheTag).not.toBe(before.cacheTag);
+    const updated = Products.update(work.id, { descriptionTranslations: { it: "  " } });
+    expect(updated.descriptionTranslations).toEqual({});
+    expect(updated.subtitleTranslations.fr).toBe("Huile");
+    expect(updated.longDescription).toBe("English text");
+    expect(Products.update(work.id, { hidden: true }).subtitleTranslations.it).toBe("Olio su carta");
+  });
 });

@@ -116,7 +116,7 @@ describe("HTTP payment regression", () => {
     mocks.xpubStatus.mockImplementationOnce(async () => {
       // Another watcher settles the same payment while this lookup is in flight.
       Orders.markPaidBySwapId(order.onchainId);
-      Products.consumeStock(product.id, 1);
+      expect(Products.get(product.id).quantityAvailable).toBe(2);
       return { status };
     });
     const res = await request(app).get(`/api/payments/${order.onchainId}/status`);

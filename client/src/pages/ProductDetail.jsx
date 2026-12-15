@@ -1,3 +1,4 @@
+import { localizedArtworkSubtitle, localizedArtworkDescription } from "../utils/artworkDescription.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -9,6 +10,7 @@ import { motion, useReducedMotion, AnimatePresence } from "framer-motion";
 import { normalizeShippingZones } from "../utils/shipping.js";
 import ProductComments from "../components/ProductComments.jsx";
 
+const DeepZoom = React.lazy(()=>import("../components/DeepZoom.jsx"));
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 
 export default function ProductDetail() {
@@ -296,7 +298,7 @@ export default function ProductDetail() {
           >
             {p.title}
           </motion.h1>
-          {p.subtitle && <div className="bc-detail-subtitle">{p.subtitle}</div>}
+          {localizedArtworkSubtitle(p, language) && <div className="bc-detail-subtitle">{localizedArtworkSubtitle(p, language)}</div>}
           {isForSale && (
             <div className="artwork-detail-v2__price">
 
@@ -328,7 +330,7 @@ export default function ProductDetail() {
           )}
 
           <p className="bc-detail-description whitespace-pre-wrap">
-            {p.longDescription || p.description}
+            {localizedArtworkDescription(p, language)}
           </p>
 
           <div className="mt-8 flex flex-col gap-2">
@@ -363,7 +365,10 @@ export default function ProductDetail() {
 
       {!PREVIEW_MODE && <ProductComments productId={p.id} />}
 
-      <AnimatePresence>{lightbox && mainImageAbsolute && <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label={`Zoomed view of ${p.title}`} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setLightbox(false)}><button className="lightbox-close" onClick={()=>setLightbox(false)} aria-label="Close image"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div className="lightbox-toolbar" onClick={e=>e.stopPropagation()}><button onClick={()=>changeZoom(zoom-.25)} aria-label="Zoom out" disabled={zoom<=1}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m2 5 5 5"/></svg></button><span>{Math.round(zoom*100)}%</span><button onClick={()=>changeZoom(zoom+.25)} aria-label="Zoom in" disabled={zoom>=4}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m-3-3v6m5 2 5 5"/></svg></button><button onClick={()=>changeZoom(1)} aria-label="Reset zoom"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6M3 5v7h7"/></svg></button></div><div className="lightbox-stage" ref={lightboxStageRef} onClick={e=>e.stopPropagation()} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan} onPointerCancel={stopPan} onWheel={e=>{e.preventDefault();changeZoom(zoom+(e.deltaY<0?.15:-.15));}}><img src={mainImageAbsolute} alt={`Enlarged ${p.title}`} style={{transform:"translate("+pan.x+"px, "+pan.y+"px) scale("+zoom+")"}} draggable="false"/></div><p>{tx("Zoom with + / − or the wheel, then drag to explore every area · Esc to close","Su smartphone e tablet: doppio tap per ingrandire, trascina col pollice · Esc per chiudere")}</p></motion.div>}</AnimatePresence>
+      {lightbox && p.zoom?.[active] && <React.Suspense fallback={<div role="status">…</div>}>
+        <DeepZoom key={p.zoom[active].id} source={p.zoom[active]} path={`/api/products/${p.id}/zoom/${active}`} close={()=>setLightbox(false)} title={p.title} tx={tx}/>
+      </React.Suspense>}
+      <AnimatePresence>{lightbox && !p.zoom?.[active] && mainImageAbsolute && <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label={`Zoomed view of ${p.title}`} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setLightbox(false)}><button className="lightbox-close" onClick={()=>setLightbox(false)} aria-label="Close image"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div className="lightbox-toolbar" onClick={e=>e.stopPropagation()}><button onClick={()=>changeZoom(zoom-.25)} aria-label="Zoom out" disabled={zoom<=1}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m2 5 5 5"/></svg></button><span>{Math.round(zoom*100)}%</span><button onClick={()=>changeZoom(zoom+.25)} aria-label="Zoom in" disabled={zoom>=4}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M7 10h6m-3-3v6m5 2 5 5"/></svg></button><button onClick={()=>changeZoom(1)} aria-label="Reset zoom"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6M3 5v7h7"/></svg></button></div><div className="lightbox-stage" ref={lightboxStageRef} onClick={e=>e.stopPropagation()} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan} onPointerCancel={stopPan} onWheel={e=>{e.preventDefault();changeZoom(zoom+(e.deltaY<0?.15:-.15));}}><img src={mainImageAbsolute} alt={`Enlarged ${p.title}`} style={{transform:"translate("+pan.x+"px, "+pan.y+"px) scale("+zoom+")"}} draggable="false"/></div><p>{tx("Zoom with + / − or the wheel, then drag to explore every area · Esc to close","Su smartphone e tablet: doppio tap per ingrandire, trascina col pollice · Esc per chiudere")}</p></motion.div>}</AnimatePresence>
     </section>
   );
 }

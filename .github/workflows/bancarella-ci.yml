@@ -60,3 +60,23 @@ jobs:
             DB_FILE="$test_dir/test.sqlite" \
             DOTENV_CONFIG_PATH="$test_dir/test.env" \
             npm test -- --run --no-file-parallelism
+
+  studio:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          set -eu
+          test "$(node -p process.arch)" = arm64
+          for dir in client server; do
+            (cd "$dir" && npm ci --include=optional --include=dev --ignore-scripts --no-audit --no-fund)
+          done
+      - name: Test Studio in an isolated home and verify restart
+        run: node server/studio-smoke.mjs

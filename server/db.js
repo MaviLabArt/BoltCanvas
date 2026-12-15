@@ -15,6 +15,8 @@ const DB_PATH = ENV_DB_FILE
   : path.join(__dirname, "shop.db");
 const db = new Database(DB_PATH);
 db.pragma("foreign_keys = ON");
+const searchKey = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+db.function("artwork_search_key", { deterministic: true }, searchKey);
 
 export const DEFAULT_TEASER_HASHTAGS = "#shop #lightning #bitcoin";
 
@@ -165,6 +167,8 @@ const ARTWORK_STATUSES = new Set([
 // Migrations
 addColumnIfMissing("products", "subtitle TEXT DEFAULT ''");
 addColumnIfMissing("products", "longDescription TEXT DEFAULT ''");
+addColumnIfMissing("products", "descriptionTranslations TEXT NOT NULL DEFAULT '{}'");
+addColumnIfMissing("products", "subtitleTranslations TEXT NOT NULL DEFAULT '{}'");
 addColumnIfMissing("products", "mainImageIndex INTEGER DEFAULT 0");
 addColumnIfMissing("products", "widthCm INTEGER DEFAULT NULL");
 addColumnIfMissing("products", "heightCm INTEGER DEFAULT NULL");
@@ -298,7 +302,7 @@ if (!sGet.get("nostrNip05")) sSet.run("nostrNip05", "");
 if (!sGet.get("nostrAdditionalNip05Identities")) {
   sSet.run("nostrAdditionalNip05Identities", "[]");
 }
-if (!sGet.get("nostrRelays")) sSet.run("nostrRelays", JSON.stringify(["wss://relay.damus.io","wss://nos.lol"]));
+if (!sGet.get("nostrRelays")) sSet.run("nostrRelays", JSON.stringify(["wss://relay.ditto.pub","wss://relay.primal.net","wss://nos.lol"]));
 if (!sGet.get("lightningAddress")) sSet.run("lightningAddress", "");
 if (!sGet.get("nostrCommentsEnabled")) sSet.run("nostrCommentsEnabled", "true");
 if (!sGet.get("nostrBlockedPubkeys")) sSet.run("nostrBlockedPubkeys", "[]");
@@ -400,6 +404,8 @@ if (!sGet.get("boltzRescueNextIndex")) sSet.run("boltzRescueNextIndex", "0");
 
 const EMPTY_IMAGES_JSON = "[]";
 const MAX_PRODUCT_IMAGES = 8;
+import { zoomStore } from "./zoom-store.js";
+export const Zoom = zoomStore(db);
 const KEEP_IMAGE_TOKEN_PREFIX = "keep:";
 
 const selectImagesStmt = db.prepare(`SELECT data FROM product_images WHERE productId=? ORDER BY idx ASC`);
@@ -457,7 +463,9 @@ function prepareImagePayload(images, { preNormalized, resolveExisting } = {}) {
   const list = Array.isArray(preNormalized) ? preNormalized : normalizeImageInputs(images);
   const payload = [];
   for (const entry of list) {
-    if (entry.startsWith("data:")) {
+    if (entry.startsWith("zoom:")) {
+      payload.push(Zoom.resolve(entry));
+    } else if (entry.startsWith("data:")) {
       payload.push({ data: entry, hash: hashDataUrl(entry) });
     } else if (entry.startsWith(KEEP_IMAGE_TOKEN_PREFIX) && typeof resolveExisting === "function") {
       const idxToken = entry.slice(KEEP_IMAGE_TOKEN_PREFIX.length);
@@ -1059,6 +1067,20 @@ export function allocateNextXpubIndex() {
   return allocateNextXpubIndexTx();
 }
 
+// English stays in the existing description fields; other locales are explicit.
+export function validDescriptionTranslations(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length <= 30 && Object.entries(value).every(([lang, text]) =>
+      /^[a-z]{2}$/.test(lang) && lang !== "en" && typeof text === "string" && text.length <= 64000);
+}
+function descriptionTranslations(value) {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { return {}; }
+  }
+  if (!validDescriptionTranslations(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([, text]) => text.trim()));
+}
+
 export const Products = {
   publicIndex() {
     return db.prepare("SELECT id, title FROM products WHERE hidden=0 ORDER BY displayOrder DESC, createdAt DESC").all();
@@ -1077,8 +1099,9 @@ export const Products = {
     return rows.map((row) => normalizeProductRow(row, { includeImages }));
   },
 
-  count() {
-    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM products`).get();
+  count({ search = "" } = {}) {
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM products
+      WHERE instr(artwork_search_key(title), ?) > 0`).get(searchKey(search));
     return Number(row?.cnt || 0);
   },
 
@@ -1106,14 +1129,15 @@ export const Products = {
     return rows.map((row) => normalizeProductRow(row, { includeImages }));
   },
 
-  pageForAdmin({ offset = 0, limit = 24 } = {}) {
+  pageForAdmin({ offset = 0, limit = 24, search = "" } = {}) {
     const rows = db
       .prepare(`
         SELECT * FROM products
+        WHERE instr(artwork_search_key(title), ?) > 0
         ORDER BY displayOrder DESC, createdAt DESC
         LIMIT ? OFFSET ?
       `)
-      .all(limit, offset);
+      .all(searchKey(search), limit, offset);
     return rows.map((row) => normalizeProductRow(row, { includeImages: false }));
   },
 
@@ -1157,6 +1181,8 @@ export const Products = {
       textHash.update(String(n.description || ""));
       textHash.update("\x1f");
       textHash.update(String(n.longDescription || ""));
+      textHash.update("\x1f");
+      textHash.update(JSON.stringify(n.subtitleTranslations));
       const textTag = textHash.digest("hex");
       const overrideTag = Array.isArray(n.shippingZoneOverrides)
         ? n.shippingZoneOverrides.map((ov) => `${ov.id}:${ov.priceSats}`).join(",")
@@ -1167,6 +1193,7 @@ export const Products = {
         id: n.id,
         title: n.title,
         subtitle: n.subtitle,
+        subtitleTranslations: n.subtitleTranslations,
         ...(n.artworkStatus === "for_sale" ? { priceSats: n.priceSats } : {}),
         artworkStatus: n.artworkStatus,
         isUnique: !!n.isUnique,
@@ -1225,6 +1252,8 @@ export const Products = {
     subtitle,
     description,
     longDescription,
+    descriptionTranslations: translations = {},
+    subtitleTranslations: subtitles = {},
     priceSats,
     images,
     mainImageIndex = 0,
@@ -1252,9 +1281,9 @@ export const Products = {
     db.prepare(
       `INSERT INTO products
        (id, title, description, priceSats, images, available, hidden, createdAt, displayOrder,
-        subtitle, longDescription, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
+        subtitle, longDescription, descriptionTranslations, subtitleTranslations, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
         shippingZoneOverrides, imageVersion, imageCount, isUnique, quantityAvailable, lastSoldAt, artworkStatus)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       title,
@@ -1267,6 +1296,8 @@ export const Products = {
       displayOrder,
       subtitle ?? "",
       (longDescription ?? description ?? ""),
+      JSON.stringify(descriptionTranslations(translations)),
+      JSON.stringify(descriptionTranslations(subtitles)),
       safeMainIdx,
       numOrNull(widthCm),
       numOrNull(heightCm),
@@ -1343,7 +1374,7 @@ export const Products = {
     db.prepare(
       `UPDATE products
          SET title=?, description=?, priceSats=?, images=?, available=?, hidden=?,
-             subtitle=?, longDescription=?, mainImageIndex=?,
+             subtitle=?, longDescription=?, descriptionTranslations=?, subtitleTranslations=?, mainImageIndex=?,
              widthCm=?, heightCm=?, depthCm=?, showDimensions=?,
              shippingZoneOverrides=?, isUnique=?, quantityAvailable=?, lastSoldAt=?, artworkStatus=?
        WHERE id=?`
@@ -1356,6 +1387,8 @@ export const Products = {
       (patch.hidden ?? cur.hidden) ? 1 : 0,
       patch.subtitle ?? cur.subtitle ?? "",
       (patch.longDescription ?? cur.longDescription ?? cur.description ?? ""),
+      JSON.stringify(descriptionTranslations(patch.descriptionTranslations ?? cur.descriptionTranslations)),
+      JSON.stringify(descriptionTranslations(patch.subtitleTranslations ?? cur.subtitleTranslations)),
       safeMainIdx,
       numOrNull(patch.widthCm ?? cur.widthCm),
       numOrNull(patch.heightCm ?? cur.heightCm),
@@ -1481,6 +1514,8 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
     displayOrder: Number(row.displayOrder || 0),
     subtitle: row.subtitle || "",
     longDescription: row.longDescription || row.description || "",
+    descriptionTranslations: descriptionTranslations(row.descriptionTranslations),
+    subtitleTranslations: descriptionTranslations(row.subtitleTranslations),
     mainImageIndex: Number.isInteger(row.mainImageIndex) ? row.mainImageIndex : 0,
     widthCm: row.widthCm ?? null,
     heightCm: row.heightCm ?? null,
@@ -1498,6 +1533,9 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
   return base;
 }
 
+import {installQueue, deliveryWorker} from "./order-delivery.js";
+installQueue(db);
+export const createOrderDelivery = options=>deliveryWorker({...options,db,orderById:id=>Orders.get(id)});
 export const Orders = {
   all() {
     return db
@@ -1683,28 +1721,10 @@ export const Orders = {
     return this.get(id);
   },
   markPaidByHash(paymentHash) {
-    const current = this.byPaymentHash(paymentHash);
-    if (!current) return null;
-    const statusUpper = String(current.status || "").toUpperCase();
-    const alreadyPaid = statusUpper === "PAID" || statusUpper === "PREPARATION" || statusUpper === "SHIPPED";
-    if (!alreadyPaid) {
-      db.prepare(`UPDATE orders SET status='PAID' WHERE paymentHash=?`).run(paymentHash);
-    }
-    const next = alreadyPaid ? current : this.byPaymentHash(paymentHash);
-    if (next) next.__justPaid = !alreadyPaid;
-    return next;
+    return paymentHash ? settlePayment(() => this.byPaymentHash(paymentHash)) : null;
   },
-  markPaidBySwapId(boltzSwapId) {
-    const current = this.bySwapId(boltzSwapId);
-    if (!current) return null;
-    const statusUpper = String(current.status || "").toUpperCase();
-    const alreadyPaid = statusUpper === "PAID" || statusUpper === "PREPARATION" || statusUpper === "SHIPPED";
-    if (!alreadyPaid) {
-      db.prepare(`UPDATE orders SET status='PAID' WHERE onchainId=? OR onchainSwapId=? OR boltzSwapId=?`).run(boltzSwapId, boltzSwapId, boltzSwapId);
-    }
-    const next = alreadyPaid ? current : this.bySwapId(boltzSwapId);
-    if (next) next.__justPaid = !alreadyPaid;
-    return next;
+  markPaidBySwapId(reference) {
+    return reference ? settlePayment(() => this.bySwapId(reference)) : null;
   },
   updateBoltzStatus(boltzSwapId, status) {
     if (!boltzSwapId) return null;
@@ -1712,6 +1732,7 @@ export const Orders = {
     return this.bySwapId(boltzSwapId);
   },
   setStatus(id, status, extras = {}) {
+    if (status === "PAID") return settlePayment(() => this.get(id));
     const cur = this.get(id);
     if (!cur) return null;
     const courier = (extras.courier !== undefined) ? String(extras.courier || "") : cur.courier || "";
@@ -1735,6 +1756,21 @@ export const Orders = {
       .all().map(normalizeOrderRow);
   },
 };
+
+// One writer owns the transition, stock decrement and notification trigger.
+// A late confirmation can recover an expired invoice but cannot regress shipping.
+function settlePayment(find) {
+  return db.transaction(() => {
+    const current = find();
+    if (!current) return null;
+    const changed = db.prepare(`UPDATE orders SET status='PAID' WHERE id=?
+      AND upper(status) NOT IN ('PAID','PREPARATION','SHIPPED')`).run(current.id).changes === 1;
+    if (changed) {
+      for (const item of current.items || []) Products.consumeStock(item.productId, item.qty || 1);
+    }
+    return { ...Orders.get(current.id), __justPaid: changed };
+  }).immediate();
+}
 
 function normalizeOrderRow(o) {
   return {
@@ -2004,7 +2040,7 @@ export const Settings = {
     nostrAdditionalNip05Identities: parseNip05Identities(
       map.nostrAdditionalNip05Identities
     ),
-      nostrRelays: safeParseJSON(map.nostrRelays, ["wss://relay.damus.io","wss://nos.lol"]),
+      nostrRelays: safeParseJSON(map.nostrRelays, ["wss://relay.ditto.pub","wss://relay.primal.net","wss://nos.lol"]),
       lightningAddress: map.lightningAddress || "",
       // NEW: theme
       themeChoice: map.themeChoice || "dark",

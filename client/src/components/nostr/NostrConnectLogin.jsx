@@ -8,7 +8,7 @@ const DEFAULT_NOSTRCONNECT_RELAYS = [
   "wss://relay.nsec.app/",
   "wss://bucket.coracle.social/",
   "wss://relay.primal.net/",
-  "wss://relay.damus.io/"
+  "wss://relay.ditto.pub/"
 ];
 
 export default function NostrConnectLogin({ onBack, onClose }) {

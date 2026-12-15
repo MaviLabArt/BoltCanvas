@@ -50,6 +50,40 @@ describe("Public catalogue discovery",()=>{
     expect(page).toContain(origin+"/api/products/work-1/thumb/0");
     expect(readablePage(base,{origin,path:"/gallery",catalog})).toContain('href="/product/work-1">A &amp; B</a>');
   });
+  it("renders the full public artwork description in the initial React root",()=>{
+    const base='<head></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body>';
+    const longDescription="First paragraph & details.\n\n"+ "A".repeat(300)+" Last sentence </script><script>alert(1)</script>";
+    const product={id:"work-1",subtitle:"Oil on paper",description:"Old summary",longDescription,
+      artworkStatus:"for_sale",available:true,priceSats:50000,showDimensions:true,widthCm:30,heightCm:40,imageCount:1};
+    const page=readablePage(base,{title:"Artwork",origin,path:"/product/work-1",description:product.subtitle,product});
+    const body=page.split('<div id="root">')[1].split('</main>')[0];
+    expect(body).toContain("<main><h1>Artwork</h1>");
+    expect(body).toContain("Oil on paper");
+    expect(body).toContain("First paragraph &amp; details.<br><br>");
+    expect(body).toContain("Last sentence &lt;/script&gt;");
+    expect(body).not.toContain("Old summary");
+    expect(body).toContain("30×40 cm");
+    expect(body).toContain("Status: Available");
+    expect(body).toContain("50000 sats");
+    expect(page).not.toContain("<script>alert(1)</script>");
+    expect(page).not.toContain("<noscript>");
+    expect(page).toContain('src="/assets/app.js"');
+    expect(JSON.parse(page.split('application/ld+json">')[1].split("</script>")[0]).description).toBe(longDescription);
+  });
+  it("respects archive status, availability, hidden dimensions and unpublished works",()=>{
+    const base='<head></head><body><div id="root"></div></body>';
+    const product={id:"work-1",description:"Legacy description",available:true,priceSats:54321,
+      showDimensions:false,widthCm:30,heightCm:40};
+    for (const artworkStatus of ["sold","gifted","personal_collection","unclassified","for_sale"]) {
+      const page=readablePage(base,{title:"Artwork",origin,path:"/product/work-1",product:{
+        ...product,artworkStatus,available:artworkStatus!=="for_sale"
+      }});
+      expect(page).toContain("Legacy description");
+      expect(page).not.toContain("54321");
+      expect(page).not.toContain("30×40");
+    }
+    expect(readablePage(base,{title:"Private title",origin,path:"/product/work-1",product:{...product,hidden:true}})).toBe(base);
+  });
   it("keeps hidden image data and cached validators private while allowing admin preview",async()=>{
     const {app}=await import("../index.js");
     const {Products}=await import("../db.js");

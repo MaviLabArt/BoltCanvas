@@ -162,7 +162,7 @@ export default function Settings({ preferences=false }) {
     nostrNpub: "",
     nostrNip05: "",
     nostrAdditionalNip05Identities: [],
-    nostrRelays: ["wss://relay.damus.io", "wss://nos.lol"],
+    nostrRelays: ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://nos.lol"],
     nostrDefaultHashtags: "#shop #lightning #bitcoin",
     nostrCommentsEnabled: true,
     homepageThoughtsEnabled: false,
@@ -1069,7 +1069,7 @@ export default function Settings({ preferences=false }) {
 
           <input
             className="px-4 py-3 rounded-2xl bg-slate-900 ring-1 ring-white/10"
-            placeholder='Relays (JSON array or CSV), e.g. ["wss://relay.damus.io","wss://nos.lol"]'
+            placeholder='Relays (JSON array or CSV), e.g. ["wss://relay.ditto.pub","wss://relay.primal.net","wss://nos.lol"]'
             value={
               Array.isArray(s.nostrRelays)
                 ? JSON.stringify(s.nostrRelays)

@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { formatSats } from "../utils/format.js";
 import { absoluteApiUrl } from "../services/api.js";
+import { localizedArtworkSubtitle } from "../utils/artworkDescription.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
 export default function ProductCard({ p }) {
@@ -105,7 +106,7 @@ export default function ProductCard({ p }) {
         <span className="art-meta">
           <strong>{title}</strong>
 
-          {p.subtitle && <small>{p.subtitle}</small>}
+          {localizedArtworkSubtitle(p, language) && <small>{localizedArtworkSubtitle(p, language)}</small>}
 
           <span className="art-meta-bottom">
             <span>{dimensions}</span>

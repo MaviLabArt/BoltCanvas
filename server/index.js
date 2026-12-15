@@ -19,7 +19,8 @@ import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
-import { Products, Orders, Settings, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS } from "./db.js";
+import { guestContact } from "./order-delivery.js";
+import { createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -50,7 +51,7 @@ import {
   verifyLoginEvent,
   verifyCommentProof,
   extractProductIdFromTags,
-  sendDM,
+
   publishProductTeaser,
   makeCommentProof,
   buildCoordinates,
@@ -151,6 +152,10 @@ const ONCHAIN_INVOICE_EXPIRES_IN = Math.max(600, Number(process.env.ONCHAIN_INVO
 // Admin/session
 const ADMIN_PIN = process.env.ADMIN_PIN || "1234";
 const SESSION_SECRET = process.env.SESSION_SECRET || "change_me";
+if (process.env.NODE_ENV === "production" && !PREVIEW_MODE &&
+    (ADMIN_PIN === "1234" || !ADMIN_PIN.trim() || SESSION_SECRET.trim().length < 32)) {
+  throw Error("Configure a private ADMIN_PIN and a random SESSION_SECRET of at least 32 characters");
+}
 const ADMIN_LANG = (() => {
   const raw = String(process.env.ADMIN_LANG || "").toLowerCase();
   return raw === "en" ? "en" : "it";
@@ -252,16 +257,20 @@ if ((PAYMENT_PROVIDER === "btcpay" || ONCHAIN_PROVIDER === "btcpay") && (!BTCPAY
 const siteOrigin = publicOrigin(process.env.PUBLIC_SITE_ORIGIN, CORS_ORIGIN);
 discoveryPolicy(app, {preview: PREVIEW_MODE || DEV, origin:siteOrigin, catalog:Products.publicIndex});
 app.use(makeCors(CORS_ORIGIN));
-app.use(express.json({
-  limit: "50mb",
+app.use(sessions(SESSION_SECRET));
+const parseJson = limit => express.json({
+  limit,
   verify: (req, res, buf) => {
     if (req.originalUrl?.startsWith("/api/webhooks/")) {
       req.rawBody = buf.toString("utf8");
     }
   }
-})); // room for several base64 photos
-app.use(express.urlencoded({ extended: true, limit: "50mb" })); // harmless; supports form posts
-app.use(sessions(SESSION_SECRET));
+});
+const publicJson = parseJson("1mb");
+const adminJson = parseJson("50mb"); // legacy data URLs, never used for binary photo uploads
+app.use((req,res,next) => (req.session?.admin && req.path.startsWith("/api/admin/") ?
+  adminJson : publicJson)(req,res,next));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(logger());
 
 // Editorial preview is a private, read-only view, not global PREVIEW_MODE.
@@ -947,33 +956,11 @@ function nostrRelays() {
   try {
     return relaysFrom(Settings.getAll());
   } catch {
-    return ["wss://relay.damus.io", "wss://nos.lol"];
+    return ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://nos.lol"];
   }
 }
 
-/** DM helper (best effort). Uses admin-editable templates if present. */
-async function dmOrderUpdate(order, rawStatus) {
-  try {
-    // Only attempt if server has shop keys
-    if (!getShopKeys()) {
-      console.info("[nostr] dmOrderUpdate: skip (no server keys)", { orderId: order?.id, status: rawStatus });
-      return;
-    }
-    const ident = String(order?.contactNostr || "").trim();
-    if (!ident) {
-      console.info("[nostr] dmOrderUpdate: skip (no contactNostr)", { orderId: order?.id, status: rawStatus });
-      return;
-    }
-
-    const toHex = await resolveToPubkey(ident, { allowNip05: false }).catch((err) => {
-      console.error("[nostr] dmOrderUpdate: resolveToPubkey error", { orderId: order?.id, status: rawStatus, error: err?.message || err });
-      return null;
-    });
-    if (!toHex) {
-      console.warn("[nostr] dmOrderUpdate: skip (failed to resolve contactNostr)", { orderId: order?.id, status: rawStatus, contactNostr: ident });
-      return;
-    }
-
+export function orderMessage(order, rawStatus) {
     const s = Settings.getAll();
     const code = String(rawStatus).toUpperCase();
     const ctx = makeNotifyContext(order, code, s);
@@ -1004,18 +991,32 @@ async function dmOrderUpdate(order, rawStatus) {
       message = lines.join("\n");
     }
 
-    const relays = nostrRelays();
-    console.info("[nostr] dmOrderUpdate: sending DM", {
-      orderId: order?.id,
-      status: code,
-      toPubkey: toHex,
-      relays
-    });
-    await sendDM({ toPubkeyHex: toHex, message, relays });
-  } catch (err) {
-    console.error("[nostr] dmOrderUpdate: sendDM failed", { orderId: order?.id, status: rawStatus, error: err?.message || err });
-  }
+    return message;
 }
+
+// A database trigger records the job even if the process stops before this wake-up.
+const dmSecret = !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
+let running=false;
+async function dmOrderUpdate(){
+  if (!dmSecret || running) return;
+  running=true;
+  try {
+    const drain=createOrderDelivery({
+      secret:dmSecret, relays:nostrRelays(),
+      allowed:(process.env.NOSTR_DM_ALLOWED_RELAYS || "").split(",").map(x=>x.trim()).filter(Boolean),
+      legacy:process.env.NOSTR_DM_LEGACY_FALLBACK==="true",
+      mode:process.env.NOSTR_DM_MODE, message:orderMessage
+    });
+    for(let i=0;i<8;i++){
+      const result=await drain();
+      if(!result) break;
+      console.info("[nostr] order notification",result);
+    }
+  } catch { console.warn("[nostr] notification worker unavailable"); }
+  finally {running=false;}
+}
+if(dmSecret) setInterval(dmOrderUpdate,15000).unref();
+
 
 // ---------------------------------------------------------------------
 // Helpers for image endpoints
@@ -1043,8 +1044,16 @@ function strongEtag(key) {
 }
 
 function setCacheHeaders(res, etag, hidden) {
-  res.setHeader("Cache-Control", hidden ? "private, no-store" : "public, max-age=31536000, immutable");
+  res.setHeader("Cache-Control", hidden ? "private, no-store" : "private, no-cache");
   res.setHeader("ETag", etag);
+}
+
+// Data URL labels are editable. Never allow an active document on the store origin.
+function imageHeaders(res, mime) {
+  if (!/^image\/(?:jpe?g|webp|avif|png|gif|tiff|svg\+xml)$/i.test(mime)) return false;
+  res.set({"Content-Type":mime, "X-Content-Type-Options":"nosniff",
+    "Content-Security-Policy":"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'"});
+  return true;
 }
 
 // Common handler factory
@@ -1079,7 +1088,7 @@ function imageHandler({ thumb }) {
 
       const mime = extractMimeFromDataUrl(src);
       const out = thumb
-        ? await cachedThumbnail(etag, () => sharp(decodeDataUrl(src).buf)
+        ? Zoom.thumb(record.hash) ?? await cachedThumbnail(etag, () => sharp(decodeDataUrl(src).buf)
           .resize({
             width: THUMB_MAX_SIDE,
             height: THUMB_MAX_SIDE,
@@ -1090,7 +1099,8 @@ function imageHandler({ thumb }) {
         : decodeDataUrl(src).buf;
 
       setCacheHeaders(res, etag, product.hidden);
-      res.setHeader("Content-Type", mime);
+      if (!imageHeaders(res,thumb && /^image\/svg\+xml$/i.test(mime) ? "image/png" : mime))
+        return res.sendStatus(415);
       res.setHeader("Content-Length", out.length);
       res.end(out);
     } catch (e) {
@@ -1125,6 +1135,7 @@ if (PREVIEW_MODE) {
         path === "/api/public/nostr-testimonials" ||
         path === "/api/public/preview-comments-settings" ||
         path === "/api/products" ||
+        /^\/api\/products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+$/.test(path) ||
         /^\/api\/products\/[^/]+$/.test(path) ||
         /^\/api\/products\/[^/]+\/(image|thumb)\/\d+(\.[a-zA-Z0-9]+)?$/.test(path)
       );
@@ -1400,7 +1411,7 @@ app.get("/api/public/store-logo", (req, res) => {
     if (!parsed || !parsed.buffer?.length) {
       return res.status(404).end();
     }
-    res.set("Content-Type", parsed.mime || "image/png");
+    if (!imageHeaders(res,parsed.mime)) return res.sendStatus(415);
     res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     res.set("X-Content-Type-Options", "nosniff");
     res.send(parsed.buffer);
@@ -1418,7 +1429,7 @@ app.get("/api/public/stall-logo", (req, res) => {
     if (!parsed || !parsed.buffer?.length) {
       return res.status(404).end();
     }
-    res.set("Content-Type", parsed.mime || "image/png");
+    if (!imageHeaders(res,parsed.mime)) return res.sendStatus(415);
     res.set("Cache-Control", "public, max-age=86400, immutable");
     res.send(parsed.buffer);
   } catch (err) {
@@ -1496,7 +1507,7 @@ app.get("/api/products/:id", (req, res) => {
   const publicProduct = p.artworkStatus === "for_sale"
     ? p
     : (({ priceSats, ...rest }) => rest)(p);
-  res.json({ ...publicProduct, imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
+  res.json({ ...publicProduct, zoom: Zoom.list(p.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
 });
 
 // Binary image endpoints (full + thumbnail)
@@ -1505,8 +1516,21 @@ app.get("/api/products/:id/image/:idx.:ext", imageHandler({ thumb: false }));
 app.get("/api/products/:id/thumb/:idx", imageHandler({ thumb: true }));
 app.get("/api/products/:id/thumb/:idx.:ext", imageHandler({ thumb: true }));
 
+// This allowlist covers buyer receipts and the shipping desk. Never serialize the
+// session binding, internal verification links or historical recovery material.
+const orderFields = [
+  "id","createdAt","items","totalSats","shippingSats","subtotalSats","notes","status",
+  "courier","tracking","name","surname","address","city","postalCode","province","country",
+  "contactNostr","contactPhone","contactEmail","contactTelegram","paymentMethod","paymentRequest",
+  "paymentHash","onchainId","onchainSwapId","onchainAddress","onchainAmountSats","onchainBip21",
+  "onchainStatus","onchainProvider","onchainTxid","boltzSwapId","boltzStatus","boltzAddress",
+  "boltzExpectedAmountSats"
+];
+const orderView = row => Object.fromEntries(orderFields.map(key=>[key,row[key]]));
+
 // Buyer order history (per session OR Nostr identity)
 app.get("/api/orders/mine", (req, res) => {
+  res.set("Cache-Control","private, no-store");
   const cid = req.session?.cid || "";
   const npk = req.session?.nostrPubkey || "";
   // If the user is signed in with Nostr, use the nostr-bound clientId,
@@ -1522,11 +1546,11 @@ app.get("/api/orders/mine", (req, res) => {
     const merged = Array.from(map.values()).sort(
       (x, y) => Number(y.createdAt || 0) - Number(x.createdAt || 0)
     );
-    return res.json(merged);
+    return res.json(merged.map(orderView));
   }
   // Fallback: session-only
   if (!cid) return res.json([]);
-  return res.json(Orders.byClientId(cid));
+  return res.json(Orders.byClientId(cid).map(orderView));
 });
 
 // Persisted cart for Nostr-authenticated shoppers
@@ -1579,6 +1603,7 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
     ...Settings.overview(),
     studio: TEST_MODE || PREVIEW_MODE,
+    studioRelay: app.locals.studioRelay === true,
     services: {
       lightning: Boolean(PAYMENT_PROVIDER),
       onchain: ONCHAIN_ENABLED,
@@ -1724,11 +1749,12 @@ app.get("/api/admin/products", requireAdmin, (req, res) => {
   }
 
   const pageSize = Math.min(100, Math.max(1, pageSizeParam));
-  const total = Products.count();
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "";
+  const total = Products.count({ search });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(Math.max(1, pageParam), totalPages);
   const offset = (page - 1) * pageSize;
-  const rows = Products.pageForAdmin({ offset, limit: pageSize });
+  const rows = Products.pageForAdmin({ offset, limit: pageSize, search });
 
   const items = rows.map((p) => {
     const count = Math.max(0, Number(p.imageCount || 0));
@@ -1829,7 +1855,7 @@ app.get("/api/admin/products/:id", requireAdmin, (req, res) => {
   });
   const absImageUrls = imageUrls.map((u) => ensureAbsoluteFromReq(req, u));
   const absThumbUrls = thumbUrls.map((u) => ensureAbsoluteFromReq(req, u));
-  res.json({ ...product, imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
+  res.json({ ...product, zoom: Zoom.list(product.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
 });
 
 app.put("/api/admin/products/:id/nostr/teaser", requireAdmin, (req, res) => {
@@ -2004,7 +2030,7 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   try {
     const list = Orders.all() || [];
     list.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    res.json(list);
+    res.set("Cache-Control","private, no-store").json(list.map(orderView));
   } catch (e) {
     res.status(500).json({ error: "Failed to load orders" });
   }
@@ -2028,24 +2054,24 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Courier and tracking are required for SHIPPED" });
     }
 
-    const updated = Orders.setStatus(id, status, { courier, tracking });
-    if (status === "PAID" && existing?.status !== "PAID" && Array.isArray(updated?.items)) {
-      for (const it of updated.items) {
-        try { Products.consumeStock(it.productId, it.qty || 1); } catch {}
-      }
+    const paidStates = ["PAID", "PREPARATION", "SHIPPED"];
+    const before = paidStates.indexOf(existing.status);
+    if ((before >= 0 && paidStates.indexOf(status) < before) ||
+        (before < 0 && paidStates.indexOf(status) > 0)) {
+      return res.status(409).json({ error: "Invalid payment transition" });
     }
-
-    if (status === "PAID" && existing.status !== "PAID") notifyPaidOnce(updated);
+    const updated = Orders.setStatus(id, status, { courier, tracking });
+    if (updated?.__justPaid) notifyPaidOnce(updated);
 
     // NOSTR DM on status change
-    try { await dmOrderUpdate(updated, status); } catch {}
+    try { void dmOrderUpdate(updated, status); } catch {}
 
     // Email only when the order status actually changes
     if (String(existing.status || "").toUpperCase() !== status) {
       try { await sendOrderStatusEmail(updated, status); } catch {}
     }
 
-    return res.json(updated);
+    return res.set("Cache-Control","private, no-store").json(orderView(updated));
   } catch (e) {
     return res.status(400).json({ error: String(e?.message || e) });
   }
@@ -2062,9 +2088,18 @@ app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
 });
 
 // Products (mutations)
-app.post("/api/admin/products", requireAdmin, (req, res) => {
+Zoom.register(app, requireAdmin);
+function checkUploadTokens(req,res,next) {
+  const images = req.body?.images;
+  if (Array.isArray(images) && images.some(src => typeof src === "string" &&
+      src.trim().startsWith("zoom:") && !Zoom.valid(src.trim()))) {
+    return res.status(409).json({error:"Artwork upload missing or expired"});
+  }
+  next();
+}
+app.post("/api/admin/products", requireAdmin, checkUploadTokens, (req, res) => {
   const {
-    title, subtitle, description, longDescription, priceSats, images, mainImageIndex,
+    title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, priceSats, images, mainImageIndex,
     widthCm, heightCm, depthCm,
     shippingZoneOverrides,
     available,
@@ -2077,34 +2112,50 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
   if (!title || !priceSats || !images?.length) {
     return res.status(400).json({ error: "title, priceSats, images required" });
   }
-  const created = Products.create({
-    title,
-    subtitle: subtitle || "",
-    description: description || "",
-    longDescription: longDescription || "",
-    priceSats: Math.floor(priceSats),
-    images,
-    mainImageIndex: Math.max(0, (mainImageIndex|0)),
-    widthCm: widthCm ?? null,
-    heightCm: heightCm ?? null,
-    depthCm: depthCm ?? null,
-    showDimensions: showDimensions !== undefined ? !!showDimensions : true,
-    shippingZoneOverrides: Array.isArray(shippingZoneOverrides) ? shippingZoneOverrides : [],
-    isUnique: isUnique !== undefined ? !!isUnique : undefined,
-    quantityAvailable: quantityAvailable,
-    artworkStatus: artworkStatus
+  if ([descriptionTranslations, subtitleTranslations].some(value => value !== undefined && !validDescriptionTranslations(value))) {
+    return res.status(400).json({ error: "Invalid description translations" });
+  }
+  const saved = Zoom.settle(() => {
+    const created = Products.create({
+      title,
+      subtitle: subtitle || "",
+      description: description || "",
+      longDescription: longDescription || "",
+      descriptionTranslations,
+      subtitleTranslations,
+      priceSats: Math.floor(priceSats),
+      images,
+      mainImageIndex: Math.max(0, (mainImageIndex|0)),
+      widthCm: widthCm ?? null,
+      heightCm: heightCm ?? null,
+      depthCm: depthCm ?? null,
+      showDimensions: showDimensions !== undefined ? !!showDimensions : true,
+      shippingZoneOverrides: Array.isArray(shippingZoneOverrides) ? shippingZoneOverrides : [],
+      isUnique: isUnique !== undefined ? !!isUnique : undefined,
+      quantityAvailable: quantityAvailable,
+      artworkStatus: artworkStatus
+    });
+    if (available === false) Products.update(created.id, { available: false });
+    if (hidden === true) Products.update(created.id, { hidden: true });
+    return Products.get(created.id);
   });
-  if (available === false) Products.update(created.id, { available: false });
-  if (hidden === true) Products.update(created.id, { hidden: true });
-  res.json(Products.get(created.id));
+  res.json(saved);
 });
-app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
+app.put("/api/admin/products/:id", requireAdmin, checkUploadTokens, (req, res) => {
   const id = req.params.id;
   const patch = {};
   if (req.body.title !== undefined) patch.title = req.body.title;
   if (req.body.subtitle !== undefined) patch.subtitle = req.body.subtitle || "";
   if (req.body.description !== undefined) patch.description = req.body.description || "";
   if (req.body.longDescription !== undefined) patch.longDescription = req.body.longDescription || "";
+  for (const field of ["descriptionTranslations", "subtitleTranslations"]) {
+    if (req.body[field] !== undefined) {
+      if (!validDescriptionTranslations(req.body[field])) {
+        return res.status(400).json({ error: "Invalid artwork translations" });
+      }
+      patch[field] = req.body[field];
+    }
+  }
   if (req.body.priceSats !== undefined) patch.priceSats = Math.floor(req.body.priceSats || 0);
   if (req.body.images !== undefined) patch.images = req.body.images;
   if (req.body.mainImageIndex !== undefined) patch.mainImageIndex = Math.max(0, (req.body.mainImageIndex | 0));
@@ -2133,7 +2184,7 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
     ? makeDefaultTeaserContent(previous, { productUrl, hashtags })
     : "";
 
-  const changed = Products.update(id, patch);
+  const changed = Zoom.settle(() => Products.update(id, patch));
   if (!changed) return res.status(404).json({ error: "Not found" });
 
   if (
@@ -2151,7 +2202,7 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
   res.json(changed);
 });
 app.delete("/api/admin/products/:id", requireAdmin, (req, res) => {
-  Products.remove(req.params.id);
+  Zoom.settle(() => Products.remove(req.params.id));
   res.json({ ok: true });
 });
 
@@ -2229,6 +2280,11 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     }
 
     const country = sanitizedCustomer.country;
+    if (new Set(items.map(i => i?.productId)).size !== items.length ||
+        items.some(i => !i || typeof i.productId !== "string" || !i.productId ||
+          (i.qty !== undefined && (!Number.isSafeInteger(i.qty) || i.qty < 1)))) {
+      return res.status(400).json({error:"Invalid or duplicate cart entry"});
+    }
     const loaded = items.map(({ productId, qty }) => {
       const p = Products.get(productId, { includeImages: false });
       if (!p || p.artworkStatus !== "for_sale" || !p.available || p.hidden) throw new Error(`Item not available: ${productId}`);
@@ -2318,6 +2374,13 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       (req.session?.nostrPubkey ? `nostr:${req.session.nostrPubkey}` : "") ||
       (req.session?.cid || "");
 
+    // Account ownership comes only from the signed session. A guest contact never grants access.
+    if (!req.session?.nostrPubkey && sanitizedCustomer.contactNostr) {
+      const resolved = await guestContact(sanitizedCustomer.contactNostr,
+        process.env.NOSTR_DM_NIP05_DOMAINS, resolveToPubkey);
+      if (!resolved) return res.status(400).json({error:"Use a valid Nostr npub or leave the field blank"});
+      sanitizedCustomer.contactNostr = resolved;
+    }
     const baseOrderPayload = {
       clientId,
       items: loaded,
@@ -2618,12 +2681,9 @@ async function handleInvoiceStatus(req, res) {
 
     if (status === "PAID") {
       const order = Orders.markPaidByHash(req.params.hash);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order); // << ntfy
       // NOSTR DM on PAID
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       // Email on PAID
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (status === "EXPIRED") {
@@ -2686,11 +2746,8 @@ async function handleOnchainStatus(req, res) {
       const updated =
         Orders.markPaidBySwapId(swapId) ||
         Orders.markPaidByHash(order.paymentHash || order.id);
-      if (updated?.__justPaid && updated?.items?.length) {
-        for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(updated);
-      try { await dmOrderUpdate(updated, "PAID"); } catch {}
+      try { void dmOrderUpdate(updated, "PAID"); } catch {}
       try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
     } else if (mappedStatus === "EXPIRED" || mappedStatus === "FAILED") {
       Orders.finishPending(order.id, mappedStatus);
@@ -2774,11 +2831,8 @@ async function handleInvoiceStream(req, res) {
 
       if (status === "PAID") {
         const order = Orders.markPaidByHash(paymentHash);
-        if (order?.__justPaid && order?.items?.length) {
-          for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-        }
         notifyPaidOnce(order); // << ntfy
-        try { await dmOrderUpdate(order, "PAID"); } catch {}
+        try { void dmOrderUpdate(order, "PAID"); } catch {}
         try { await sendOrderStatusEmail(order, "PAID"); } catch {}
         closeAll();
       }
@@ -2846,11 +2900,8 @@ async function handleOnchainStream(req, res) {
     const updated =
       Orders.markPaidBySwapId(swapId) ||
       Orders.markPaidByHash(order.paymentHash || order.id);
-    if (updated?.__justPaid && updated?.items?.length) {
-      for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-    }
     notifyPaidOnce(updated);
-    try { await dmOrderUpdate(updated, "PAID"); } catch {}
+    try { void dmOrderUpdate(updated, "PAID"); } catch {}
     try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
     if (!isPersistedPaid()) return;
     send({ ...payload, status: "PAID", rawStatus: rawStatus || payload.rawStatus || "invoice.paid" });
@@ -2984,11 +3035,8 @@ app.post(BTCPAY_WEBHOOK_PATH, async (req, res) => {
 
     if (mapped === "PAID" || mapped === "CONFIRMED") {
       const order = Orders.markPaidByHash(invoiceId);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order);
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (mapped === "EXPIRED") {
       Orders.finishPending(Orders.byPaymentHash(invoiceId)?.id, mapped);
@@ -3005,7 +3053,7 @@ app.post(BTCPAY_WEBHOOK_PATH, async (req, res) => {
 // NOSTR: Login routes (challenge + verify) + me/logout
 // ────────────────────────────────────────────────────────────────────
 app.get("/api/nostr/login/challenge", (req, res) => {
-  const ch = makeId();
+  const ch = crypto.randomBytes(32).toString("hex");
   req.session.nostrChallenge = ch;
   res.json({ challenge: ch, domain: req.headers.host || "" });
 });
@@ -3219,11 +3267,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
   startPaymentWatcher({
     onPaid: async (hash) => {
       const order = Orders.markPaidByHash(hash);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order);
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     }
   });
@@ -3253,11 +3298,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
                 const updated =
                   Orders.markPaidBySwapId(o.onchainId || o.onchainSwapId || o.boltzSwapId) ||
                   Orders.markPaidByHash(o.paymentHash || o.id);
-                if (updated?.__justPaid && updated?.items?.length) {
-                  for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-                }
                 notifyPaidOnce(updated);
-                try { await dmOrderUpdate(updated, "PAID"); } catch {}
+                try { void dmOrderUpdate(updated, "PAID"); } catch {}
                 try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
                 continue;
               }
@@ -3292,11 +3334,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
 
           if (st === "PAID") {
             const order = Orders.markPaidByHash(o.paymentHash);
-            if (order?.__justPaid && order?.items?.length) {
-              for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-            }
             notifyPaidOnce(order);
-            try { await dmOrderUpdate(order, "PAID"); } catch {}
+            try { void dmOrderUpdate(order, "PAID"); } catch {}
             try { await sendOrderStatusEmail(order, "PAID"); } catch {}
           } else if (st === "EXPIRED") {
             Orders.finishPending(o.id, st);
@@ -3349,11 +3388,8 @@ if (ENABLE_WEBHOOKS && !PREVIEW_MODE) {
         const hash = evt?.transaction?.initiationVia?.paymentHash;
         if (hash) {
           const order = Orders.markPaidByHash(hash);
-          if (order?.__justPaid && order?.items?.length) {
-            for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-          }
           notifyPaidOnce(order); // << ntfy
-          try { await dmOrderUpdate(order, "PAID"); } catch {}
+          try { void dmOrderUpdate(order, "PAID"); } catch {}
           try { await sendOrderStatusEmail(order, "PAID"); } catch {}
         }
       }

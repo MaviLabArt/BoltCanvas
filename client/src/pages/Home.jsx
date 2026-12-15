@@ -7,6 +7,7 @@ import api, { absoluteApiUrl } from "../services/api.js";
 import { formatSats } from "../utils/format.js";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useSettings } from "../store/settings.jsx";
+import { localizedArtworkSubtitle, localizedArtworkDescription } from "../utils/artworkDescription.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { stripMarkdown } from "../utils/markdown.js";
 import RecentCommentsStrip from "../components/RecentCommentsStrip.jsx";
@@ -422,9 +423,8 @@ export default function Home() {
               </Link>
 
               <p>{stripMarkdown(
-                featuredProduct.longDescription ||
-                featuredProduct.description ||
-                featuredProduct.subtitle || ""
+                localizedArtworkDescription(featuredProduct, language) ||
+                localizedArtworkSubtitle(featuredProduct, language)
               )}</p>
 
               <div className="selected-art-facts">

@@ -20,12 +20,14 @@
     "framer-motion": "^13.4.0",
     "light-bolt11-decoder": "^3.2.0",
     "nostr-tools": "^2.25.2",
+    "openseadragon": "6.1.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-qr-code": "^2.2.0",
     "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -36,7 +38,6 @@
     "postcss": "^8.5.28",
     "rollup-plugin-visualizer": "^7.1.1",
     "tailwindcss": "^4.3.3",
-    "@tailwindcss/postcss": "^4.3.3",
     "vite": "^8.3.0",
     "vitest": "^5.0.1"
   }

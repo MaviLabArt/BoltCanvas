@@ -1,7 +1,8 @@
 import { nip19 } from "nostr-tools";
 
 export const DEFAULT_RELAYS = [
-  "wss://relay.damus.io",
+  "wss://relay.ditto.pub",
+  "wss://relay.primal.net",
   "wss://nos.lol"
 ];
 

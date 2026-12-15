@@ -50,14 +50,47 @@ function html(text) {
     .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 }
 
+// Match ProductDetail.jsx: full description, public dimensions and sale status.
+function productContent(product) {
+  const description = product.longDescription || product.description || "";
+  const statusLabels = {
+    sold: "Sold",
+    gifted: "Gifted",
+    personal_collection: "Personal collection",
+    unclassified: "Unclassified",
+    for_sale: product.available ? "Available" : "Not available"
+  };
+  const status = Object.hasOwn(statusLabels, product.artworkStatus)
+    ? statusLabels[product.artworkStatus] : "Unclassified";
+  const forSale = product.artworkStatus === "for_sale" && !!product.available;
+  const dimensions = product.showDimensions !== false &&
+    (product.widthCm || product.heightCm || product.depthCm)
+    ? `${product.widthCm ?? "?"}×${product.heightCm ?? "?"}${product.depthCm ? `×${product.depthCm}` : ""} cm`
+    : "";
+  let body = product.subtitle ? "<p>"+html(product.subtitle)+"</p>" : "";
+  if (dimensions) body += "<p>Dimensions: "+html(dimensions)+"</p>";
+  body += "<p>Status: "+html(status)+"</p>";
+  if (forSale && Number.isSafeInteger(product.priceSats) && product.priceSats >= 0) {
+    body += "<p>Price: "+html(String(product.priceSats))+" sats</p>";
+  }
+  if (description) {
+    body += '<div class="bc-detail-description whitespace-pre-wrap">'+
+      html(description).replace(/\r\n|\r|\n/g,"<br>")+"</div>";
+  }
+  return { body, description: description || product.subtitle || "" };
+}
+
 export function readablePage(base, { origin, path, title, description, product, catalog }) {
+  // Defence in depth: never render unpublished artwork data.
+  if (product?.hidden) return base;
   const canonical = origin ? origin+path : "";
+  const artwork = product ? productContent(product) : null;
   const schema = {
     "@context":"https://schema.org",
     "@type": product ? "Product" : path==="/gallery" ? "CollectionPage" : path==="/about" ? "AboutPage" : "WebPage",
-    name:title, description:description || undefined, url:canonical || undefined
+    name:title, description:(artwork ? artwork.description : description) || undefined, url:canonical || undefined
   };
-  let body = "<h1>"+html(title)+"</h1><p>"+html(description)+"</p>";
+  let body = "<h1>"+html(title)+"</h1>"+(artwork ? artwork.body : "<p>"+html(description)+"</p>");
   if (product && product.imageCount) {
     const index = Math.min(product.imageCount-1, Math.max(0,Number(product.mainImageIndex)||0));
     const src = "/api/products/"+encodeURIComponent(product.id)+"/thumb/"+index;
@@ -70,6 +103,12 @@ export function readablePage(base, { origin, path, title, description, product, 
   }
   const metadata = (canonical ? '<link rel="canonical" href="'+html(canonical)+'">' : "")+
     '<script type="application/ld+json">'+JSON.stringify(schema).replaceAll("<","\\u003c")+"</script>";
-  return base.replace("</head>",()=>metadata+"</head>").replace("</body>",()=>
-    '<noscript><main>'+body+'<a href="/gallery">Catalogue</a></main></noscript></body>');
+  const page = base.replace("</head>",()=>metadata+"</head>");
+  const main = '<main>'+body+'<a href="/gallery">Catalogue</a></main>';
+  // React createRoot replaces this initial markup on mount. Readers that
+  // don't execute JavaScript receive normal HTML, not just a noscript block.
+  if (product && page.includes('<div id="root"></div>')) {
+    return page.replace('<div id="root"></div>',()=>'<div id="root">'+main+'</div>');
+  }
+  return page.replace("</body>",()=>'<noscript>'+main+'</noscript></body>');
 }

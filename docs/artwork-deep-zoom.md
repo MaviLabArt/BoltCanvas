@@ -1,0 +1,13 @@
+# Deep Zoom · 2026-12-14
+
+In the artwork editor, upload JPEG, PNG, WebP or TIFF with one frame, up to 32 MiB and 80 MP. Keep your source photograph in your own archive. The authenticated binary endpoint receives it in memory. Sharp applies orientation, converts to sRGB and drops EXIF. The longest sides are capped at 480, 1800 and 6000 pixels without enlargement. The WebP pyramid uses 512 px tiles, one pixel of overlap and quality 94. OpenSeadragon loads on demand.
+
+The server admits one upload per process, with a two-thread Sharp limit, a space check on the staging and database volumes, a pending-set cap of 30, and a 64 MiB derivative budget. Staging directories contain only derivatives. Cleanup runs after processing. A killed process can leave an orphan temporary directory. These checks do not impose an OS memory or disk quota. Use one writer process, monitor free space and allow room for database journals and backups.
+
+Upload commits a verified manifest, thumbnail, detail and complete set of tiles to SQLite before acknowledging. Saving an artwork claims the opaque token in a second transaction with its image references. Abandoned uploads expire after 24 hours and are collected on the next upload or image mutation. Deleting or replacing the last reference releases its tiles. SQLite may reuse those pages without reducing the database file size. Legacy images stay in place. Use SQLite online backup, integrity_check and foreign_key_check on the copy, then verify a sample of thumbnails, detail and tiles before considering a restore. Never restore over a running writer.
+
+Catalog visibility is checked on each tile request. Validators enable 304 replies and require revalidation. Hiding an artwork cannot revoke copies already downloaded. A determined visitor can reconstruct visible tiles. Public rights notices and crawler preferences do not replace control over originals.
+
+## Synthetic benchmark
+
+Cloud Linux x64, Node 24.24.0, one 6200 × 4100 JPEG texture (7,651,759 bytes). One isolated Sharp run took 5.16 s wall, 5.10 s CPU and peaked at 151.6 MiB process RSS. The bundle including descriptor was 6,483,842 bytes. Thumbnail 1,956 bytes, detail 326,080 bytes. The pyramid was 6000 × 3968 with 138 tiles. RGB PSNR of a single interior tile against its resized uncompressed reference was 44.44 dB. In Chromium the viewer requested zero tiles before opening, nine at opening and 21 total after a wheel and button zoom (1,285,626 bytes of tile response bodies). Results depend heavily on image texture and screen size. Assess actual brushwork and colour on the artist's display before production.

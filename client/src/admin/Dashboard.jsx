@@ -89,6 +89,14 @@ export function Overview() {
   </section>;
 }
 export function Services() {
+  const [check,setCheck] = useState("");
+  async function testRelay(){
+    setCheck("busy");
+    try {
+      const {data} = await api.post("/admin/studio-relay");
+      setCheck(data.verified === true ? "ok" : "error");
+    } catch { setCheck("error"); }
+  }
   const { t } = useAdminI18n();
   const data = useOverview();
   return <section className="desk-overview">
@@ -96,6 +104,19 @@ export function Services() {
     <p>{t("Qui non devi compilare nulla. Questa pagina indica quali servizi sono configurati sul server. Non verifica la connessione ai fornitori.","Nothing to fill in. This page lists server settings without testing provider connectivity.")}</p>
     {data?.studio && <p>{t("In Studio i servizi sono disattivati per le prove. Il negozio online non viene interrogato.",
       "Services are disabled for testing in Studio. Your live shop is not queried.")}</p>}
+    {data?.studioRelay && <div className="desk-edit">
+      <div>
+        <strong>NIP-17 · NIP-04</strong>
+        <p aria-live="polite">{check==="ok" ?
+          t("Messaggi ricevuti e decifrati. Copia del negozio e invio senza duplicati verificati.",
+            "Messages received and decrypted. Shop copy and duplicate prevention verified.") :
+          check==="error" ? t("Collaudo non riuscito.","Test failed.") :
+          t("Solo identità di prova e relay locale.","Test identities and local relay only.")}</p>
+        <button type="button" className="desk-secondary" onClick={testRelay} disabled={check==="busy"}>
+          {check==="busy" ? t("Verifica…","Testing…") : t("Prova messaggi privati","Test private messages")}
+        </button>
+      </div>
+    </div>}
     {Object.entries({lightning:"Lightning",onchain:"Bitcoin on-chain",nostr:"Nostr",email:"Email",ntfy:"ntfy"}).map(([key,title]) =>
       <div className="desk-edit" key={key}>{title}<span>{!data?.services ? "—" : data.studio ? t("Disattivato in Studio","Off in Studio")
         : data.services[key] ? t("Configurato","Configured") : t("Da verificare","Check configuration")}</span></div>)}
