@@ -160,6 +160,7 @@ export default function BulkPricing() {
           thumbUrls: item.thumbUrls,
           imageCount: item.imageCount || 0,
           imageVersion: item.imageVersion || "",
+          automatic:!!item.automaticPricing,
           priceSats: toInputValue(item.priceSats),
           zoneOverrides: overrideState
         };
@@ -247,7 +248,7 @@ export default function BulkPricing() {
       setSaving(true);
       for (const row of dirtyRows) {
         const payload = {
-          priceSats: Math.max(0, Math.floor(Number(row.priceSats || 0))),
+          priceSats: row.automatic ? undefined : Number(row.priceSats),
           shippingZoneOverrides: buildZoneOverridePayload(row.zoneOverrides)
         };
         await api.put(`/admin/products/${row.id}`, payload);
@@ -378,6 +379,8 @@ export default function BulkPricing() {
                           type="number"
                           min="0"
                           step="1"
+                          readOnly={row.automatic}
+                          title={row.automatic ? t("Prezzo automatico · modifica la scheda","Automatic pricing · edit the product") : undefined}
                           value={row[field.key]}
                           onChange={(e) => handleFieldChange(row.id, field.key, e.target.value)}
                           className="w-full max-w-[10rem] px-3 py-2 rounded-xl bg-slate-950 ring-1 ring-white/10"

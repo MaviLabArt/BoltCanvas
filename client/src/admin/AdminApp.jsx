@@ -5,6 +5,7 @@ import Dashboard, { Overview, Services } from "./Dashboard.jsx";
 import Products from "./Products.jsx";
 import Orders from "./Orders.jsx";
 import Settings from "./Settings.jsx";
+import Valuation from "./Valuation.jsx";
 import BulkPricing from "./BulkPricing.jsx";
 import { AdminI18nProvider } from "./i18n.jsx";
 import { useAdmin } from "../store/useAdmin.js";
@@ -60,6 +61,7 @@ export default function AdminApp() {
               <Route path="services" element={<Services />} />
               <Route path="preferences" element={<Settings key="preferences" preferences />} />
               <Route path="orders" element={<Orders />} />
+              <Route path="valuation" element={<Valuation />} />
               <Route path="pricing" element={<BulkPricing />} />
               <Route path="settings" element={<Settings key="store" />} />
             </Route>

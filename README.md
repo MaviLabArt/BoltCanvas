@@ -76,6 +76,10 @@ A visual administration area for managing the shop, not just its settings.
 - Orders, shipping, commission requests and email notifications.
 - Optional private, self-hosted [ntfy](https://ntfy.sh/) notifications.
 
+### Valuation & Pricing
+
+[Valuation & Pricing](docs/artwork-pricing.md) is optional. Keep fixed sats, choose a private reference value or set a floor. Artists can use a coefficient and preview a batch before approval. Customers pay only in Bitcoin.
+
 ### Getting started
 
 Bancarella is built with React, Vite, Tailwind CSS, Node.js, Express, SQLite, nostr-tools, Sharp and OpenSeadragon.
@@ -144,6 +148,10 @@ Un ambiente di amministrazione visuale per gestire il negozio, non soltanto le s
 - Anteprima della vetrina per computer e smartphone, con layout e aspetto configurabili.
 - Ordini, spedizioni, richieste di commissione e notifiche email.
 - Notifiche facoltative tramite un'istanza privata [ntfy](https://ntfy.sh/).
+
+### Valutazione e prezzi
+
+[Valutazione e prezzi](docs/artwork-pricing.md) è facoltativa. Mantieni i sats fissi, scegli un valore di riferimento privato o imposta un minimo. Puoi usare il coefficiente d’artista e controllare ogni conversione prima di confermarla. I clienti pagano solo in Bitcoin.
 
 ### Per iniziare
 

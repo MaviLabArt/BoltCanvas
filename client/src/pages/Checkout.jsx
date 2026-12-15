@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import PriceNotice, {useCartReview} from "../components/PriceNotice.jsx";
 import { useCart } from "../store/cart.jsx";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { useSettings } from "../store/settings.jsx";
@@ -80,6 +81,7 @@ export default function Checkout() {
   // {orderId,paymentHash,paymentRequest,satoshis,totalSats}
   const [previewReceipt, setPreviewReceipt] = useState(null);
   const [inv, setInv] = useState(null);
+  const pricing = useCartReview(!inv);
   const [status, setStatus] = useState("");
   const [showPay, setShowPay] = useState(false);
   const [sseConnected, setSseConnected] = useState(false); // to show LIVE badge
@@ -389,6 +391,7 @@ export default function Checkout() {
       return;
     }
 
+    if (pricing.changes.length) return;
     if (PREVIEW_MODE) {
       setPreviewReceipt({ total, method: paymentMethod });
       clear();
@@ -396,7 +399,7 @@ export default function Checkout() {
     }
 
     const payload = {
-      items: items.map((it) => ({ productId: it.product.id, qty: Math.max(1, Number(it.qty) || 1) })),
+      items: items.map((it) => ({ productId: it.product.id, expectedPriceSats:it.product.priceSats, qty: Math.max(1, Number(it.qty) || 1) })),
       customer: {
         ...form
       },
@@ -412,6 +415,12 @@ export default function Checkout() {
       setStatus("PENDING");
       setShowPay(true);
     } catch (e) {
+      const code = e?.response?.data?.error;
+      if (code === "PRICE_CHANGED") {
+        await pricing.review?.().catch(() => {});
+        return alert(tx("Prices changed. Review your total before paying.","I prezzi sono cambiati. Controlla il totale prima di pagare."));
+      }
+      if (code === "PRICE_UNAVAILABLE") return alert(tx("A price is temporarily unavailable. Please try again later.","Un prezzo è temporaneamente indisponibile. Riprova più tardi."));
       alert(e?.response?.data?.error || tx("Failed to create invoice", "Impossibile creare la fattura"));
     }
   }
@@ -436,6 +445,7 @@ export default function Checkout() {
       </div>
       {/* Checkout details */}
       <div className="checkout-form-panel">
+        <PriceNotice {...pricing} tx={tx}/>
           <div className="mt-6">
           <div className="checkout-step">
             <span>01</span>
@@ -644,6 +654,7 @@ export default function Checkout() {
         {!inv && (
           <AsyncButton
             className="mt-6 pay-now-btn button-dark checkout-submit"
+            disabled={pricing.changes.length>0}
             onClick={submit}
             busyText={paymentMethod === "onchain" ? tx("Creating on-chain request…", "Creazione richiesta on-chain…") : tx("Creating invoice…", "Creazione fattura…")}
           >

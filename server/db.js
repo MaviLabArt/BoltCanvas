@@ -405,6 +405,8 @@ if (!sGet.get("boltzRescueNextIndex")) sSet.run("boltzRescueNextIndex", "0");
 const EMPTY_IMAGES_JSON = "[]";
 const MAX_PRODUCT_IMAGES = 8;
 import { zoomStore } from "./zoom-store.js";
+import { valuation } from "./valuation.js";
+export const Pricing = valuation(db, {studio:process.env.NODE_ENV === "test" && process.env.STUDIO_PRICING === "true"});
 export const Zoom = zoomStore(db);
 const KEEP_IMAGE_TOKEN_PREFIX = "keep:";
 

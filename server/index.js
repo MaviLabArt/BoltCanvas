@@ -20,7 +20,8 @@ import { createNip05ResolutionCache } from "./nip05-cache.js";
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
 import { guestContact } from "./order-delivery.js";
-import { createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
+import { registerValuation, pricingError } from "./valuation.js";
+import { Pricing, createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -1456,7 +1457,7 @@ app.get("/api/products", async (req, res, next) => {
   const etag = strongEtag(`products:v5:${etagKey}`);
   const alreadyFresh = req.headers["if-none-match"] && req.headers["if-none-match"] === etag;
 
-  res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  res.setHeader("Cache-Control", "public, no-cache");
   res.setHeader("ETag", etag);
 
   if (alreadyFresh) {
@@ -1507,7 +1508,7 @@ app.get("/api/products/:id", (req, res) => {
   const publicProduct = p.artworkStatus === "for_sale"
     ? p
     : (({ priceSats, ...rest }) => rest)(p);
-  res.json({ ...publicProduct, zoom: Zoom.list(p.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
+  res.set("Cache-Control","public, no-cache").json({ ...publicProduct, zoom: Zoom.list(p.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
 });
 
 // Binary image endpoints (full + thumbnail)
@@ -1613,6 +1614,7 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
     }
   });
 });
+registerValuation(app,requireAdmin,Pricing,!PREVIEW_MODE && (!TEST_MODE || process.env.STUDIO_PRICING === "true"));
 app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), nostrShopPubkey: getShopPubkey() }));
 app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
   const { atelier, coverPhoto } = req.body || {};
@@ -1787,6 +1789,7 @@ app.get("/api/admin/products", requireAdmin, (req, res) => {
       title: p.title,
       subtitle: p.subtitle,
       priceSats: p.priceSats,
+      automaticPricing:Pricing.automatic(p.id),
       isUnique: !!p.isUnique,
       quantityAvailable: p.quantityAvailable,
       maxQuantity,
@@ -1855,7 +1858,7 @@ app.get("/api/admin/products/:id", requireAdmin, (req, res) => {
   });
   const absImageUrls = imageUrls.map((u) => ensureAbsoluteFromReq(req, u));
   const absThumbUrls = thumbUrls.map((u) => ensureAbsoluteFromReq(req, u));
-  res.json({ ...product, zoom: Zoom.list(product.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
+  res.set("Cache-Control","private, no-store").json({ ...product, valuation:Pricing.detail(product.id), zoom: Zoom.list(product.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
 });
 
 app.put("/api/admin/products/:id/nostr/teaser", requireAdmin, (req, res) => {
@@ -2115,7 +2118,9 @@ app.post("/api/admin/products", requireAdmin, checkUploadTokens, (req, res) => {
   if ([descriptionTranslations, subtitleTranslations].some(value => value !== undefined && !validDescriptionTranslations(value))) {
     return res.status(400).json({ error: "Invalid description translations" });
   }
-  const saved = Zoom.settle(() => {
+  let saved;
+  try {
+    saved = Zoom.settle(() => Pricing.edit(null,req.body,() => {
     const created = Products.create({
       title,
       subtitle: subtitle || "",
@@ -2138,7 +2143,8 @@ app.post("/api/admin/products", requireAdmin, checkUploadTokens, (req, res) => {
     if (available === false) Products.update(created.id, { available: false });
     if (hidden === true) Products.update(created.id, { hidden: true });
     return Products.get(created.id);
-  });
+    }));
+  } catch (e) { return pricingError(e,res); }
   res.json(saved);
 });
 app.put("/api/admin/products/:id", requireAdmin, checkUploadTokens, (req, res) => {
@@ -2184,7 +2190,10 @@ app.put("/api/admin/products/:id", requireAdmin, checkUploadTokens, (req, res) =
     ? makeDefaultTeaserContent(previous, { productUrl, hashtags })
     : "";
 
-  const changed = Zoom.settle(() => Products.update(id, patch));
+  let changed;
+  try {
+    changed = Zoom.settle(() => Pricing.edit(id,req.body,() => Products.update(id, patch)));
+  } catch (e) { return pricingError(e,res); }
   if (!changed) return res.status(404).json({ error: "Not found" });
 
   if (
@@ -2285,6 +2294,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
           (i.qty !== undefined && (!Number.isSafeInteger(i.qty) || i.qty < 1)))) {
       return res.status(400).json({error:"Invalid or duplicate cart entry"});
     }
+    Pricing.guard(items);
     const loaded = items.map(({ productId, qty }) => {
       const p = Products.get(productId, { includeImages: false });
       if (!p || p.artworkStatus !== "for_sale" || !p.available || p.hidden) throw new Error(`Item not available: ${productId}`);
@@ -2326,6 +2336,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     shipping = 0;
   }
     const total = subtotal + shipping;
+    if (!Number.isSafeInteger(total) || total <= 0) return res.status(400).json({error:"Invalid total"});
     if (paymentMethod === "onchain" && ONCHAIN_MIN_SATS > 0 && total < ONCHAIN_MIN_SATS) {
       return res.status(400).json({ error: `Minimum on-chain amount is ${ONCHAIN_MIN_SATS} sats` });
     }
@@ -2381,6 +2392,8 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       if (!resolved) return res.status(400).json({error:"Use a valid Nostr npub or leave the field blank"});
       sanitizedCustomer.contactNostr = resolved;
     }
+    // Revalidate after asynchronous wallet/contact resolution, before either provider starts.
+    Pricing.guard(loaded.map(i => ({productId:i.productId, qty:i.qty, expectedPriceSats:i.priceSats})));
     const baseOrderPayload = {
       clientId,
       items: loaded,
@@ -2525,6 +2538,9 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       invoiceId: inv?.invoiceId || ""
     });
   } catch (e) {
+    if (["PRICE_CHANGED","PRICE_UNAVAILABLE"].includes(e.message)) {
+      return res.status(409).json({error:e.message});
+    }
     console.error("create-invoice error:", e?.message || e);
     res.status(400).json({ error: String(e?.message || e) });
   }

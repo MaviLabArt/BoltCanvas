@@ -39,6 +39,40 @@ async function check(previous) {
     assert.equal(login.status,200);
     cookie=login.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
     assert.equal((await (await post("/api/admin/studio-relay",{})).json()).verified,true);
+    const valuation = "/api/admin/valuation";
+    assert.equal((await get(valuation)).status,401);
+    const readValuation = async () => (await fetch(origin+valuation+"?catalog=1",{headers:{cookie}})).json();
+    const state = await readValuation();
+    assert.equal(state.studio,true);
+    assert.equal(state.config.enabled,!!previous);
+    if (!previous) {
+      const save=await fetch(origin+valuation,{method:"PUT",headers:{origin,cookie,"Content-Type":"application/json"},
+        body:JSON.stringify({revision:state.revision,config:{...state.config,enabled:true,artist:true}})});
+      assert.equal(save.status,200);
+      const data=await save.json();
+      assert.equal(data.latest.source,"studio");
+      assert.equal(data.rows.length,3);
+      const row=data.rows.find(item=>item.title==="Demo 01");
+      assert.equal((await post(valuation+"/convert",{revision:data.revision,rate:data.latest.rate,confirm:true,
+        mode:"dynamic",rows:[{id:row.id,token:row.token,amount:"540",priceSats:693000}]})).status,200);
+    }
+    const approved=await readValuation();
+    assert.equal(approved.active,1);
+    // The first pass uploads a fourth eligible artwork; it must survive restart.
+    assert.deepEqual(approved.allRows.map(row=>row.title).sort(),
+      previous ? ["Demo 01","Demo 02","Demo 03","Synthetic"] : ["Demo 01","Demo 02","Demo 03"]);
+    if (previous) {
+      const uploaded=approved.allRows.find(row=>row.title==="Synthetic");
+      assert.equal(uploaded.mode,"fixed");
+      assert.equal(uploaded.priceSats,100);
+    }
+    assert.equal(approved.allRows.find(row=>row.title==="Demo 01").mode,"dynamic");
+    assert.equal(approved.latest.rate,"78000");
+    assert.equal((await (await get("/api/products")).json()).find(p=>p.title==="Demo 01").priceSats,693000);
+    if (previous) {
+      assert.equal((await post(valuation+"/restore",{id:approved.backups[0].id,confirm:true})).status,200);
+      assert.equal((await readValuation()).active,0);
+    }
     const sample=(await (await get("/api/products")).json()).find(p=>p.title==="Demo 03");
     assert.equal((await (await get("/api/products/"+sample.id+"?images=urls")).json()).zoom[0].height,3600);
     let route=previous;

@@ -187,6 +187,33 @@ function mergeCartState(localEntries, remoteEntries) {
   return order.map((id) => map.get(id));
 }
 
+function usePriceReview(items, setItems, persist) {
+  const [prices, setPrices] = useState(null);
+  const request = useRef(0);
+  const review = useCallback(async () => {
+    const sequence = ++request.current;
+    const {data} = await api.get("/products",{headers:{"Cache-Control":"no-cache"}});
+    if (sequence === request.current && Array.isArray(data))
+      setPrices(new Map(data.map(p => [p.id,p.priceSats])));
+  }, []);
+  const changes = useMemo(() => items.flatMap(({product:p}) => {
+    const price = prices?.get(p.id);
+    return Number.isSafeInteger(price) && price > 0 && p.priceSats !== price ?
+      [{id:p.id,title:p.title,old:p.priceSats,price}] : [];
+  }),[items,prices]);
+  function acceptPrices() {
+    setItems(prev => {
+      const next = prev.map(entry => {
+        const match = changes.find(c=>c.id===entry.product.id && c.old===entry.product.priceSats);
+        return match ? {...entry,product:{...entry.product,priceSats:match.price}} : entry;
+      });
+      if (persist) safePersist(next);
+      return next;
+    });
+  }
+  return {review, changes, acceptPrices};
+}
+
 function CartProviderLive({ children }) {
   const [items, setItems] = useState(() => {
     const revived = reviveStoredItems(readStoredItems());
@@ -358,7 +385,7 @@ function CartProviderLive({ children }) {
                 return null;
               }
               if (map.has(pid) && map.get(pid)) {
-                const merged = snapshotProduct({ ...map.get(pid) });
+                const merged = snapshotProduct({ ...map.get(pid), priceSats:entry.product.priceSats });
                 delete merged.__needsShippingHydrate;
                 return { product: merged, qty: entry.qty };
               }
@@ -459,8 +486,9 @@ function CartProviderLive({ children }) {
   function subtotal() {
     return items.reduce((s, it) => s + it.product.priceSats * it.qty, 0);
   }
+  const pricing = usePriceReview(items,setItems,true);
   const value = useMemo(() => ({
-    items,
+    ...pricing, items,
     add,
     remove,
     updateQty,
@@ -468,7 +496,7 @@ function CartProviderLive({ children }) {
     subtotal,
     count: items.reduce((sum, it) => sum + Math.max(1, Number(it.qty) || 1), 0),
     nostrPubkey: nostrPk
-  }), [items, nostrPk]);
+  }), [items, nostrPk, pricing.changes]);
 
   return (
     <Ctx.Provider value={value}>
@@ -539,8 +567,9 @@ function CartProviderPreview({ children }) {
 
   const clear = useCallback(() => setItems([]), []);
 
+  const pricing = usePriceReview(items,setItems,false);
   const value = {
-    items,
+    ...pricing, items,
     add,
     remove,
     updateQty,

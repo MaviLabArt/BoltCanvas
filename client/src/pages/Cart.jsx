@@ -1,12 +1,14 @@
 import React from "react";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { Link, useNavigate } from "react-router-dom";
+import PriceNotice, {useCartReview} from "../components/PriceNotice.jsx";
 import { useCart } from "../store/cart.jsx";
 import { formatSats } from "../utils/format.js";
 import { absoluteApiUrl } from "../services/api.js";
 
 export default function Cart() {
   const { items, remove, updateQty, subtotal } = useCart();
+  const pricing = useCartReview();
   const nav = useNavigate();
   const { language } = useStorefrontLanguage();
   const tx = (en, it) => language === "it" ? it : en;
@@ -33,6 +35,7 @@ export default function Cart() {
       <h1 className="page-title">
         {tx("Your Cart", "Il tuo carrello")}
       </h1>
+      <PriceNotice {...pricing} tx={tx}/>
       {items.length === 0 ? (
         <div className="empty-cart">
           {tx("Your selection is waiting.", "La tua selezione ti aspetta.")}{" "}

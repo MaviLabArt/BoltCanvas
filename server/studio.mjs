@@ -22,7 +22,7 @@ const dir = join(realpathSync(homedir()), "Library", "Application Support", "Ban
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
-  NODE_ENV: "test", PREVIEW_MODE: "false", VITE_PREVIEW_MODE: "true",
+  NODE_ENV: "test", STUDIO_PRICING:"true", PREVIEW_MODE: "false", VITE_PREVIEW_MODE: "true",
   DB_FILE: file, DOTENV_CONFIG_PATH: "/dev/null", ADMIN_LANG: "it",
   ADMIN_PIN: pin, SESSION_SECRET: randomBytes(32).toString("hex"),
   CORS_ORIGIN: origin, ENABLE_WEBHOOKS: "false", SMTP_ENABLED: "false",
@@ -121,9 +121,9 @@ app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
   finally { relayCheck=null; }
 });
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
-  ["PUT", /^\/api\/admin\/(?:settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore)|studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
+  ["PUT", /^\/api\/admin\/(?:valuation|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);
 const resolve = createRequire(join(client, "package.json")).resolve;

@@ -5,6 +5,7 @@ import { absoluteApiUrl } from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
 import { languages } from "../store/atelier.js";
+import { ProductValuation, useValuation } from "./Valuation.jsx";
 import ArtworkDraftPreview from "./components/ArtworkDraftPreview.jsx";
 import {
   buildPresetZonesFromSettings,
@@ -300,6 +301,7 @@ export default function Products({ create = false }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
+        <a href="/admin/dashboard/valuation" className="desk-secondary">{t("Valutazione e prezzi","Valuation & Pricing")}</a>
         <a href="/admin/dashboard/pricing" className="desk-secondary">{t("Prezzi", "Pricing")}</a>
         <button
           className="px-4 py-3 rounded-2xl bg-indigo-500/90 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -644,7 +646,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
 
   const [title, setTitle] = useState(initial.title || "");
   const [subtitle, setSubtitle] = useState(initial.subtitle || "");
-  const [priceSats, setPriceSats] = useState(initial.priceSats || 0);
+  const [fixedPrice, setPriceSats] = useState(initial.priceSats || 0);
   const [artworkStatus, setArtworkStatus] = useState(initial.artworkStatus || "for_sale");
   const [isUnique, setIsUnique] = useState(initial.isUnique !== false);
   const [quantityAvailable, setQuantityAvailable] = useState(
@@ -689,6 +691,9 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
   const shippingDetails = useRef(null);
   const bilingual = !!secondaryLanguage && secondaryLanguage !== "en";
 
+  const canConvert = artworkStatus === "for_sale" && available && !hidden && (isUnique || Number(quantityAvailable)>0);
+  const valuation = useValuation(initial,widthCm,heightCm,fixedPrice,canConvert);
+  const priceSats = valuation.price;
   const isNew = !initial.id;
   useEffect(() => {
     setArtworkStatus(initial.artworkStatus || "for_sale");
@@ -716,7 +721,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
       hasErrors = true;
     }
     const priceNum = Number(priceSats);
-    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+    if (valuation.invalid || !Number.isSafeInteger(priceNum) || priceNum <= 0) {
       errors.priceSats = t("Prezzo non valido. Usa sats maggiori di 0.", "Invalid price. Use sats greater than 0.");
       hasErrors = true;
     }
@@ -833,7 +838,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
       longDescription: longDescription,
       descriptionTranslations: translations,
       subtitleTranslations,
-      priceSats: Math.floor(Number(priceSats || 0)),
+      priceSats: Number(priceSats),
+      valuation:valuation.payload,
       artworkStatus,
       isUnique: !!isUnique,
       quantityAvailable: (() => {
@@ -856,10 +862,14 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
       shippingZoneOverrides: buildZoneOverridePayload(zoneOverrides),
     };
 
-    if (isNew) {
-      await api.post("/admin/products", payload);
-    } else {
-      await api.put(`/admin/products/${initial.id}`, payload);
+    try {
+      if (isNew) await api.post("/admin/products", payload);
+      else await api.put(`/admin/products/${initial.id}`, payload);
+    } catch (e) {
+      setFormError(e.response?.status === 409 ?
+        t("Prezzo o disponibilità cambiati. Riapri la scheda e verifica la quotazione.","Price or availability changed. Reopen the editor and check the quote.") :
+        t("Salvataggio non riuscito. Verifica i campi.","Could not save. Check the fields."));
+      return;
     }
     setFormMessage(isNew ? t("Prodotto creato.", "Product created.") : t("Salvato.", "Saved."));
     setFormError("");
@@ -1107,6 +1117,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
             </section>
             <section className="artwork-editor-section ">
               <h3>{t("Vendita e visibilità", "Sale and visibility")}</h3>
+              <ProductValuation model={valuation} setFixed={setPriceSats} available={canConvert}/>
               <div className="artwork-editor-section-grid">
             <div>
               <label htmlFor="artwork-price" className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
@@ -1117,7 +1128,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                 className={`w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ${
                   formErrors.priceSats ? "ring-rose-400/70 bg-rose-950/20" : "ring-white/10"
                 }`}
-                value={priceSats}
+                value={priceSats ?? ""}
+                readOnly={!!valuation.payload && valuation.payload.mode!=="fixed"}
                 onChange={(e) => {
                   setPriceSats(e.target.value);
                   setFormErrors((prev) => ({ ...prev, priceSats: "" }));

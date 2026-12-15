@@ -1,0 +1,26 @@
+.admin-shell .vp {max-width:1080px;min-width:0;color:var(--admin-text);font-variant-numeric:tabular-nums}
+.admin-shell .vp h1 {font-size:clamp(1.65rem,3.4vw,2.7rem);line-height:1.18;letter-spacing:-.035em;margin:20px 0 10px}
+.admin-shell .vp :is(p,label,span) {color:var(--admin-muted);font-size:.91rem;line-height:1.5}
+.admin-shell .vp fieldset {min-width:0}
+.admin-shell .vp-panel {margin:16px 0;padding:clamp(14px,2.2vw,26px);background:var(--admin-surface);border:1px solid var(--admin-border);border-radius:10px}
+.admin-shell .vp summary {cursor:pointer;font-size:1.06rem;font-weight:600;padding:6px 0}
+.admin-shell .vp summary::marker,.admin-shell .vp a {color:var(--admin-accent)}
+.admin-shell .vp details:not(.vp-panel) {margin-block:12px;border-block:1px solid var(--admin-border);padding-block:12px}
+.admin-shell .vp-grid,.admin-shell .vp-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:15px;align-items:end;margin:15px 0}
+.admin-shell .vp-row {align-items:center;overflow-wrap:anywhere;border-top:1px solid var(--admin-border);padding-top:14px}
+.admin-shell .vp-row>* {min-width:0}
+.admin-shell .vp :is(input:not([type=checkbox]),select,button) {width:100%;min-width:0;display:block;margin:6px 0 0;min-height:44px;padding:9px 12px;background:var(--admin-surface-raised);border:1px solid var(--admin-border);border-radius:6px;color:var(--admin-text);font:inherit}
+.admin-shell .vp .vp-check {display:flex;align-items:center;gap:10px;min-height:42px;color:var(--admin-text);font-weight:600}
+.admin-shell .vp input[type=checkbox] {width:19px;height:19px;flex-shrink:0;accent-color:var(--admin-accent)}
+.admin-shell .vp button {width:auto;font-size:.93rem;cursor:pointer;white-space:normal}
+.admin-shell .vp button:not(:disabled):hover {border-color:var(--admin-accent)}
+.admin-shell .vp button:disabled {cursor:default;opacity:.55}
+.admin-shell .vp button.vp-save {background:var(--admin-accent);color:var(--admin-bg);font-weight:650}
+.admin-shell .vp-actions,.admin-shell .vp-quote,.admin-shell .vp-result {display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.admin-shell .vp-quote,.admin-shell .vp-result {justify-content:space-between;background:var(--admin-accent-soft);padding:12px;border-radius:6px}
+.admin-shell .vp-quote:empty {display:none}
+.admin-shell .vp strong {display:block;color:var(--admin-accent);font-size:1.15rem;overflow-wrap:anywhere}
+@media(min-width:1000px){.admin-shell .vp-row {grid-template-columns:1.3fr 1fr .85fr 1fr}}
+@media(max-width:600px){.admin-shell .vp-row {grid-template-columns:1fr 1fr;gap:10px}.admin-shell .vp-actions button {flex:auto}}
+.admin-shell .desk .vp .vp-actions button {width:auto}
+.admin-shell .vp :is(input,select,button):focus-visible {outline:2px solid var(--admin-accent);outline-offset:2px}

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, integration/bancarella-independent]
   push:
-    branches: [integration/bancarella-independent]
+    branches: [integration/bancarella-independent, feat/artwork-pricing]
   workflow_dispatch:
 
 permissions:
